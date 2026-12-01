@@ -34,9 +34,9 @@ fun ReceiverPanel(
     ) {
         Text(
             when (state) {
-                SoundDecoder.State.SEARCHING -> "own clock running — waiting for the clock carrier..."
-                SoundDecoder.State.SYNCING -> "clock heard — aligning on the start carrier..."
-                SoundDecoder.State.RECEIVING -> "frame locked — reading bytes off the data carriers"
+                SoundDecoder.State.SEARCHING -> "own clock running — waiting for the ticking clock channel..."
+                SoundDecoder.State.SYNCING -> "clock ticks heard — waiting for the start symbol..."
+                SoundDecoder.State.RECEIVING -> "frame locked — every symbol re-aligned by its tick"
             },
             style = MaterialTheme.typography.bodyMedium,
         )

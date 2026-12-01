@@ -55,7 +55,7 @@ fun CarrierHistogram(
                             .fillMaxHeight(if (frac.isNaN()) 0.02f else frac.coerceAtLeast(0.02f))
                             .background(
                                 color = when (k) {
-                                    Carriers.PILOT_K -> Color(0xFFFFB300)
+                                    Carriers.CLOCK_A_K, Carriers.CLOCK_B_K -> Color(0xFFFFB300)
                                     Carriers.START_K -> Color(0xFF2979FF)
                                     else -> Color(0xFF43A047)
                                 },
@@ -78,7 +78,7 @@ fun CarrierHistogram(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = when (k) {
-                                Carriers.PILOT_K -> Color(0xFFFFB300)
+                                Carriers.CLOCK_A_K, Carriers.CLOCK_B_K -> Color(0xFFFFB300)
                                 Carriers.START_K -> Color(0xFF2979FF)
                                 else -> Color(0xFF43A047)
                             },
@@ -99,7 +99,7 @@ fun CarrierHistogram(
 @Composable
 fun ProtocolCaption(modifier: Modifier = Modifier) {
     Text(
-        "10 off-harmonic carriers, integer bins of 8⅓ Hz · clk · start · b7..b0 · 1 byte / 120 ms",
+        "ticking clock: two carriers alternate every half-symbol · start · b7..b0 · 1 byte / 120 ms",
         modifier = modifier,
         style = MaterialTheme.typography.labelSmall,
     )

@@ -53,72 +53,84 @@ spectrum is the protocol**:
 
 | k | frequency | role | on when |
 |---|-----------|------|---------|
-| 1 | 1550 Hz | clock | whole frame — the receiver's only timing source |
-| 2 | 1933 Hz | start | one symbol: "frame begins here" (like a UART start bit) |
-| 3–10 | 2308–4508 Hz | data b7…b0 | one byte per symbol, on = 1, off = 0 |
+| 1 | 1500 Hz | clock A | first half of every symbol |
+| 2 | 1867 Hz | clock B | second half of every symbol |
+| 3 | 2133 Hz | start | one symbol: "frame begins here" (like a UART start bit) |
+| 4–11 | 2383–4592 Hz | data b7…b0 | one byte per symbol, on = 1, off = 0 |
 
 Two rules place the carriers, and both come from the same number: the symbol
 T = 120 ms.
 
 1. **Every carrier sits on an integer bin of the symbol rate** (f = m/T for
    an integer m). Each carrier then completes exactly m cycles inside every
-   symbol, which makes all ten carriers mutually orthogonal over *any*
-   window of exactly one symbol — no shared clock needed — and lets symbols
+   symbol, which makes all carriers mutually orthogonal over *any* window
+   of exactly one symbol — no shared clock needed — and lets symbols
    concatenate phase-continuously with zero bookkeeping.
 2. **The carriers are deliberately not harmonics of each other.** Real audio
    paths are not linear — laptop speaker DSP, mic preamps — and a nonlinear
    channel multiplies tones together. On a harmonic ladder (500, 1000,
-   1500 …) every pairwise sum and difference is another rung of the same
-   ladder: intermodulation lands *exactly on* data bits, and the receiver
-   reads ghosts as ones. The demo learned this the fun way — its first
-   version was a harmonic ladder and real speakers kept feeding it echoes.
-   The bins here form a **Sidon set** (all pairwise sums distinct, no three
-   in arithmetic progression): no low-order product of the audio path —
-   m_i+m_j, m_i−m_j, 2m_i, 2m_i−m_j, m_i+m_j−m_k, 3m_i — can land on a
-   carrier. Products that land *between* carriers don't matter: the receiver
-   only measures the ten bins the protocol lives on, and a tone one bin away
+   1500 …) every pairwise sum and difference is another rung: the carriers
+   feed each other's ghosts, and the ghosts land *exactly on* data bits.
+   The demo learned this the fun way — its first version was a harmonic
+   ladder and real speakers kept feeding it echoes. The bins here form a
+   **Sidon set** (all pairwise sums distinct, no three in arithmetic
+   progression): no low-order intermod product of the audio path — m_i+m_j,
+   m_i−m_j, 2m_i, 2m_i−m_j, m_i+m_j−m_k, 3m_i — can land on a carrier.
+   Products that land *between* carriers don't matter: the receiver only
+   measures the eleven bins the protocol lives on, and a tone one bin away
    reads as zero. The `speakerNonlinearityDoesNotCorrupt` test pins this by
    distorting the whole frame with 2nd- and 3rd-order nonlinearity before
    decoding.
 
-The frame is clock-only lead-in ×2, start, length, payload bytes, additive
-checksum, clock-only tail — roughly 8 bytes/s over the air:
+The **clock channel ticks**: carrier A sounds during the first half of
+every symbol, carrier B during the second — a Manchester-style pilot with a
+guaranteed transition at every symbol boundary. Both clock bins are even, so
+each clock tone completes whole cycles within its half and switches at a
+phase-zero crossing: no click, and a sharp symbol marker. The frame is
+clock lead-in ×2, start, length, payload bytes, additive checksum, clock
+tail — roughly 8 bytes/s over the air:
 
 ```text
-clk    ────────┐┌──────┬────────────────────────┬────────┐┌────────
-start  ────────┘│      │                        │        │└────────
-data   ─────────┘      └ len │ b0 │ b1 │ … │ bN ┘ checksum└────────
+clk A  ┌──────┐      ┌──────┐      ┌──────┐      ┌──────┐
+clk B       └──────┘      └──────┘      └──────┘      └────
+start  ──────┐  ┌────────────────────────────────────────────
+data   ──────┘  └─ len │ b0 │ b1 │ … │ bN ─ checksum ─────────
+       each clock switch is a symbol boundary
 ```
 
-## The separate clock
+## The separate clock — with a tick inside it
 
-The receiver never knows when a frame starts. It slides a one-symbol analysis
-window over the microphone stream, one sixteenth of a symbol at a time, and
-runs a Goertzel filter per carrier — ten single-frequency measurements, no
-FFT, no knowledge of the future:
+The receiver never knows when a frame starts and shares no time base with
+the transmitter. The signal carries everything it needs:
 
-1. **Searching** — nothing but noise floor (which each carrier tracks for
-   itself). The moment the 1550 Hz clock carrier stands out, a frame is on
-   the air.
-2. **Syncing** — the start carrier rises as the window slides into the start
-   symbol. The receiver watches it peak and *stop peaking*; the window where
-   it peaked defines symbol zero. Alignment error: under 1/16 of a symbol.
-   This is the clock agreement being made, out of sound alone.
-3. **Receiving** — from here the receiver just counts its own samples: one
-   window per symbol, thresholds are relative (a data carrier counts as "1"
-   at ~22% of the clock carrier, and above its own noise floor), so distance
-   and volume stop mattering. The clock carrier disappearing ends the frame.
-   Length, payload, checksum — then the additive checksum decides whether
-   what arrived is a message or garbage (real corruption, e.g. a truck
-   driving by, lands on the *screen* as `ERR checksum mismatch`, which is
-   half the fun).
+1. **Searching** — each carrier tracks its own noise floor; the moment the
+   summed clock pair stands out of it, a frame is on the air.
+2. **Hunting** — the clock channel alternates A, B, A, B every half-symbol,
+   and the receiver measures both clock tones over half-symbol windows.
+   Every sign flip means "a symbol boundary just crossed this window's
+   center": a tick that locates the boundary to within 1/16 of a symbol.
+   For each tick's symbol the receiver checks the start carrier; the symbol
+   that answers is symbol zero. This is the clock agreement being made,
+   out of sound alone.
+3. **Receiving** — from then on, every symbol window is re-aimed by the
+   freshest tick: alignment is re-established 8⅓ times per second and
+   cannot drift. A missed tick costs one extrapolated symbol; the next
+   tick re-aligns — 30 ms of silence spliced into the middle of a frame
+   costs nothing (`clockTicksResyncAfterSplice`), while 30 ms of audio
+   that goes *missing* mid-symbol is lost content, and the checksum says
+   so (`droppedAudioFailsTheChecksum` — the protocol reports corruption,
+   it never guesses). Thresholds stay relative — a data carrier counts
+   as "1" at ~22% of the summed clock in the same window, and above its
+   own noise floor — so distance and volume stop mattering. The clock
+   going silent ends the frame.
 
-The honest limitation is worth showing too: a clock error ε shifts a
-carrier by (its bin) · ε cycles per window, so **the high-frequency carriers
-fail first** — 0.2% of clock error is fatal to b0 at 4.5 kHz while the clock barely
-notices. Real modems track the pilot continuously for exactly this reason;
-this demo gets away without it because phones and laptops agree on the second
-to within ~100 ppm. The tests pin that boundary (`separateClockRunsSlow`).
+The honest limitation is worth pointing at too: ticks fix alignment, not
+frequency. A clock error ε shifts a carrier by (its bin) · ε cycles per
+window, so **the high-frequency carriers fail first** — 0.2% of clock error
+is fatal to b0 at 4.6 kHz while the clock barely notices. Real modems track
+the pilot's frequency continuously for exactly this reason; this demo gets
+away without it because phones and laptops agree on the second to within
+~100 ppm. The tests pin that boundary (`separateClockRunsSlow`).
 
 ## Files
 
@@ -126,7 +138,7 @@ to within ~100 ppm. The tests pin that boundary (`separateClockRunsSlow`).
   `Carriers.kt` (roles and the Sidon-set placement), `Frames.kt` (byte ↔
   carrier mask, framing, checksum), `Signal.kt` (synthesis), `Goertzel.kt`
   (per-carrier filter),
-  `SoundDecoder.kt` (the separate-clock state machine), `Utf8.kt` (the codec
+  `SoundDecoder.kt` (the tick-synced state machine), `Utf8.kt` (the codec
   the web target forced into existence), `CarrierHistogram.kt` +
   `ReceiverPanel.kt` (the live histogram and receiver UI, shared).
 - `desktop/src/` — transmitter UI, `Speaker.kt`/`Mic.kt` (JVM audio).

@@ -84,8 +84,8 @@ class SoundModemTest {
     fun checksumCatchesCorruption() {
         val symbols = Frames.encode("corrupt me").toMutableList()
         // symbols: [lead, lead, start, length, payload..., checksum, tail]
-        // flip one data bit inside the first payload symbol
-        symbols[4] = symbols[4] xor (1 shl 2)
+        // flip one data bit inside the first payload symbol (bit k-1 = 3 is b7)
+        symbols[4] = symbols[4] xor (1 shl 3)
         val frames = decode(Signal.synthesizeFrame(symbols, sr))
         assertEquals(1, frames.size)
         assertFalse(frames[0].checksumOk)
@@ -137,6 +137,36 @@ class SoundModemTest {
         val frames = decode(distorted)
         assertEquals(1, frames.size)
         assertEquals("loud but clean", frames[0].text)
+    }
+
+    @Test
+    fun clockTicksResyncAfterSplice() {
+        // 30 ms of silence spliced in at a symbol boundary mid-frame: the
+        // payload is intact but everything after shifts by a quarter symbol.
+        // A free-running receiver stays misaligned for the rest of the frame;
+        // the ticking clock re-aims the very next symbol window.
+        val clean = transmit("tick tock tick")
+        val n = Signal.symbolLength(sr)
+        val spliceAt = 11 * n                 // a boundary between payload symbols
+        val gap = DoubleArray(sr * 3 / 100)   // 30 ms of silence
+        val frames = decode(clean.copyOfRange(0, spliceAt) + gap + clean.copyOfRange(spliceAt, clean.size))
+        assertEquals(1, frames.size)
+        assertEquals("tick tock tick", frames[0].text)
+    }
+
+    @Test
+    fun droppedAudioFailsTheChecksum() {
+        // ...but 30 ms of audio that goes missing mid-symbol is lost
+        // content, not a timing problem: the byte is unrecoverable and the
+        // checksum says so — the protocol reports corruption, it never
+        // guesses
+        val clean = transmit("tick tock tick")
+        val cutAt = clean.size / 2
+        val dropped = clean.copyOfRange(0, cutAt) +
+            clean.copyOfRange(cutAt + sr * 3 / 100, clean.size)
+        val frames = decode(dropped)
+        assertEquals(1, frames.size)
+        assertEquals(null, frames[0].text)
     }
 
     @Test

@@ -5,27 +5,29 @@ package modem
  * bit `k-1` set means "carrier k is on during this symbol".
  *
  * ```
- * pilot-only ×2   lead-in: the receiver hears the clock before anything else
- * pilot+start    start marker
- * pilot+len      payload length, one byte
- * pilot+byte ×N  the payload itself, one byte per symbol
- * pilot+sum      additive checksum of length + payload (mod 256)
- * pilot-only ×1  tail
+ * clock-only ×2   lead-in: the receiver hears the ticking clock before anything else
+ * clock+start    start marker
+ * clock+len      payload length, one byte
+ * clock+byte ×N  the payload itself, one byte per symbol
+ * clock+sum      additive checksum of length + payload (mod 256)
+ * clock-only ×1  tail
  * ```
  *
- * The clock carrier is on for the whole frame; the moment it disappears,
- * the frame is over. Everything else — start, data, checksum — rides on its
- * own distinct carrier.
+ * The clock channel ticks for the whole frame — carrier A in the first
+ * half of every symbol, carrier B in the second — and the moment it
+ * disappears, the frame is over. Everything else — start, data, checksum —
+ * rides on its own distinct carrier.
  */
 object Frames {
-    const val PILOT = 1 shl (Carriers.PILOT_K - 1)
+    /** Both clock bits: a symbol mask carrying the clock ticks through both halves. */
+    const val CLOCK = (1 shl (Carriers.CLOCK_A_K - 1)) or (1 shl (Carriers.CLOCK_B_K - 1))
     const val START = 1 shl (Carriers.START_K - 1)
 
     const val LEAD_IN_SYMBOLS = 2
     const val TAIL_SYMBOLS = 1
     const val MAX_PAYLOAD = 255
 
-    /** Carrier mask carrying the 8 data bits of `byte` (no pilot). */
+    /** Carrier mask carrying the 8 data bits of `byte` (no clock). */
     fun byteToMask(byte: Int): Int {
         var mask = 0
         for (i in 0..7) {
@@ -51,16 +53,16 @@ object Frames {
         return sum and 0xFF
     }
 
-    /** Whole frame as symbols: pilot lead-in, start, length, payload, checksum, tail. */
+    /** Whole frame as symbols: ticking clock lead-in, start, length, payload, checksum, tail. */
     fun encode(message: ByteArray): List<Int> {
         val payload = if (message.size > MAX_PAYLOAD) message.copyOf(MAX_PAYLOAD) else message
         val symbols = ArrayList<Int>(LEAD_IN_SYMBOLS + 3 + payload.size + TAIL_SYMBOLS)
-        repeat(LEAD_IN_SYMBOLS) { symbols.add(PILOT) }
-        symbols.add(PILOT or START)
-        symbols.add(PILOT or byteToMask(payload.size))
-        for (b in payload) symbols.add(PILOT or byteToMask(b.toInt() and 0xFF))
-        symbols.add(PILOT or byteToMask(checksum(payload.size, payload)))
-        repeat(TAIL_SYMBOLS) { symbols.add(PILOT) }
+        repeat(LEAD_IN_SYMBOLS) { symbols.add(CLOCK) }
+        symbols.add(CLOCK or START)
+        symbols.add(CLOCK or byteToMask(payload.size))
+        for (b in payload) symbols.add(CLOCK or byteToMask(b.toInt() and 0xFF))
+        symbols.add(CLOCK or byteToMask(checksum(payload.size, payload)))
+        repeat(TAIL_SYMBOLS) { symbols.add(CLOCK) }
         return symbols
     }
 

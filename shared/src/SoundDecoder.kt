@@ -8,18 +8,18 @@ import kotlin.math.roundToInt
  *
  * There is no shared clock wire between speaker and microphone: the receiver
  * samples whenever its audio hardware feels like it, discovers the frame in
- * the stream, aligns to the start harmonic, and then steps symbol-by-symbol
+ * the stream, aligns to the start carrier, and then steps symbol-by-symbol
  * using only its local time. Everything it needs to synchronize on is inside
  * the signal itself:
  *
- *  - the clock harmonic says "a frame is on the air" (energy detection),
- *  - the start harmonic says "this is symbol zero" (alignment),
- *  - integer-cycle harmonics keep neighbors orthogonal even though the two
+ *  - the clock carrier says "a frame is on the air" (energy detection),
+ *  - the start carrier says "this is symbol zero" (alignment),
+ *  - integer-cycle carriers keep neighbors orthogonal even though the two
  *    clocks never agree exactly.
  *
  * It slides an analysis window of exactly one symbol length over the stream,
  * one sixteenth of a symbol at a time, and runs a Goertzel filter per
- * harmonic on each position.
+ * carrier on each position.
  */
 class SoundDecoder(val sampleRate: Int) {
 
@@ -31,9 +31,9 @@ class SoundDecoder(val sampleRate: Int) {
 
     // ---- observable state, updated from the audio thread -------------------
 
-    /** Latest per-harmonic magnitudes, index k-1 (0 = clock, 1 = start, 2..9 = data). */
+    /** Latest per-carrier magnitudes, index k-1 (0 = clock, 1 = start, 2..9 = data). */
     @Volatile
-    var latestMagnitudes: DoubleArray = DoubleArray(Harmonics.COUNT)
+    var latestMagnitudes: DoubleArray = DoubleArray(Carriers.COUNT)
         private set
 
     @Volatile
@@ -70,8 +70,8 @@ class SoundDecoder(val sampleRate: Int) {
     private var length = 0
     private val payload = ArrayList<Int>(Frames.MAX_PAYLOAD)
 
-    private val mags = DoubleArray(Harmonics.COUNT + 1)   // indexed by k, 1..10
-    private val floor = DoubleArray(Harmonics.COUNT + 1) { 1e-6 } // noise floor per harmonic
+    private val mags = DoubleArray(Carriers.COUNT + 1)   // indexed by k, 1..10
+    private val floor = DoubleArray(Carriers.COUNT + 1) { 1e-6 } // noise floor per carrier
     private val window = DoubleArray(winLen)
 
     /** Feed recorded samples ([-1..1]); decoded frames go to [onFrame]. */
@@ -101,22 +101,22 @@ class SoundDecoder(val sampleRate: Int) {
 
     private fun analyzeWindow(endExclusive: Long) {
         copyWindow(endExclusive)
-        for (k in 1..Harmonics.COUNT) {
-            mags[k] = Goertzel.magnitude(window, Harmonics.freq(k), sampleRate)
+        for (k in 1..Carriers.COUNT) {
+            mags[k] = Goertzel.magnitude(window, Carriers.freq(k), sampleRate)
             // noise floor: drop instantly to anything quieter, creep up 0.03% per hop
             floor[k] = if (mags[k] < floor[k]) mags[k] else floor[k] * 1.0003
         }
         publishMagnitudes()
 
-        val pilotHeard = mags[Harmonics.PILOT_K] > MIN_PILOT_MAG &&
-            mags[Harmonics.PILOT_K] > floor[Harmonics.PILOT_K] * PILOT_FLOOR_FACTOR
+        val pilotHeard = mags[Carriers.PILOT_K] > MIN_PILOT_MAG &&
+            mags[Carriers.PILOT_K] > floor[Carriers.PILOT_K] * PILOT_FLOOR_FACTOR
 
         when (phase) {
             State.SEARCHING -> {
                 state = State.SEARCHING
                 if (pilotHeard && startIsUp()) {
                     phase = State.SYNCING
-                    syncBestMag = mags[Harmonics.START_K]
+                    syncBestMag = mags[Carriers.START_K]
                     syncBestEnd = endExclusive
                     syncDeadline = endExclusive + 3L * winLen
                 }
@@ -126,10 +126,10 @@ class SoundDecoder(val sampleRate: Int) {
                     phase = State.SEARCHING
                     return
                 }
-                if (startIsUp() && mags[Harmonics.START_K] > syncBestMag) {
-                    syncBestMag = mags[Harmonics.START_K]
+                if (startIsUp() && mags[Carriers.START_K] > syncBestMag) {
+                    syncBestMag = mags[Carriers.START_K]
                     syncBestEnd = endExclusive
-                } else if (mags[Harmonics.START_K] < syncBestMag * 0.6) {
+                } else if (mags[Carriers.START_K] < syncBestMag * 0.6) {
                     // the start symbol has fully passed: its peak window [e-T, e]
                     // is symbol zero; the next symbol starts exactly at its end.
                     lock(endExclusive)
@@ -145,10 +145,10 @@ class SoundDecoder(val sampleRate: Int) {
         }
     }
 
-    /** A start harmonic is dominant in the current window (not just noise). */
+    /** A start carrier is dominant in the current window (not just noise). */
     private fun startIsUp(): Boolean =
-        mags[Harmonics.START_K] > mags[Harmonics.PILOT_K] * 0.4 &&
-            mags[Harmonics.START_K] > floor[Harmonics.START_K] * 4.0
+        mags[Carriers.START_K] > mags[Carriers.PILOT_K] * 0.4 &&
+            mags[Carriers.START_K] > floor[Carriers.START_K] * 4.0
 
     private fun lock(now: Long) {
         phase = State.RECEIVING
@@ -168,11 +168,11 @@ class SoundDecoder(val sampleRate: Int) {
         val end = symbolEnd
         symbolEnd += winLen
         copyWindow(end)
-        for (k in 1..Harmonics.COUNT) {
-            mags[k] = Goertzel.magnitude(window, Harmonics.freq(k), sampleRate)
+        for (k in 1..Carriers.COUNT) {
+            mags[k] = Goertzel.magnitude(window, Carriers.freq(k), sampleRate)
         }
 
-        if (mags[Harmonics.PILOT_K] < MIN_PILOT_MAG) {
+        if (mags[Carriers.PILOT_K] < MIN_PILOT_MAG) {
             abort()
             return
         }
@@ -206,10 +206,10 @@ class SoundDecoder(val sampleRate: Int) {
 
     private fun dataMaskFromWindow(): Int {
         var mask = 0
-        for (k in Harmonics.DATA_KS) {
+        for (k in Carriers.DATA_KS) {
             val threshold = maxOf(
                 floor[k] * DATA_FLOOR_FACTOR,
-                mags[Harmonics.PILOT_K] * DATA_PILOT_RATIO,
+                mags[Carriers.PILOT_K] * DATA_PILOT_RATIO,
             )
             if (mags[k] > threshold) mask = mask or (1 shl (k - 1))
         }
@@ -223,19 +223,19 @@ class SoundDecoder(val sampleRate: Int) {
     }
 
     private fun publishMagnitudes() {
-        val copy = DoubleArray(Harmonics.COUNT)
-        for (k in 1..Harmonics.COUNT) copy[k - 1] = mags[k]
+        val copy = DoubleArray(Carriers.COUNT)
+        for (k in 1..Carriers.COUNT) copy[k - 1] = mags[k]
         latestMagnitudes = copy
     }
 
     companion object {
-        /** Absolute magnitude ([-1..1] samples) below which the clock harmonic is "silent". */
+        /** Absolute magnitude ([-1..1] samples) below which the clock carrier is "silent". */
         const val MIN_PILOT_MAG = 0.5
 
-        /** Clock harmonic must stand out of its own noise floor this much. */
+        /** Clock carrier must stand out of its own noise floor this much. */
         const val PILOT_FLOOR_FACTOR = 4.0
 
-        /** A data harmonic counts as "on" at this fraction of the clock harmonic. */
+        /** A data carrier counts as "on" at this fraction of the clock carrier. */
         const val DATA_PILOT_RATIO = 0.22
 
         /** ...and this multiple of its own noise floor. */

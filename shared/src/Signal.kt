@@ -6,28 +6,29 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Turns symbols into sound. Every carrier completes an integer number of
- * cycles per symbol (f0·T = 60), so each symbol starts at phase zero and
+ * Turns symbols into sound. Every carrier lives on an integer bin of the
+ * symbol rate, so it completes exactly its bin number of cycles per symbol:
+ * each symbol starts at phase zero and
  * ends at phase zero — symbols concatenate without phase jumps, and each
  * symbol can be synthesized independently.
  */
 object Signal {
 
     fun symbolLength(sampleRate: Int): Int =
-        (Harmonics.SYMBOL_SECONDS * sampleRate).roundToInt()
+        (Carriers.SYMBOL_SECONDS * sampleRate).roundToInt()
 
     /** One symbol as samples in [-1..1]. */
     fun synthesizeSymbol(mask: Int, sampleRate: Int): DoubleArray {
         val n = symbolLength(sampleRate)
-        val ramp = (Harmonics.RAMP_SECONDS * sampleRate).roundToInt().coerceAtMost(n / 4)
-        val omegas = DoubleArray(Harmonics.COUNT)
-        for (k in 1..Harmonics.COUNT) {
-            omegas[k - 1] = Harmonics.angularFreq(k, sampleRate)
+        val ramp = (Carriers.RAMP_SECONDS * sampleRate).roundToInt().coerceAtMost(n / 4)
+        val omegas = DoubleArray(Carriers.COUNT)
+        for (k in 1..Carriers.COUNT) {
+            omegas[k - 1] = Carriers.angularFreq(k, sampleRate)
         }
         val out = DoubleArray(n)
         for (j in 0 until n) {
             var v = 0.0
-            for (k in 1..Harmonics.COUNT) {
+            for (k in 1..Carriers.COUNT) {
                 if (mask and (1 shl (k - 1)) != 0) {
                     v += sin(omegas[k - 1] * j)
                 }
@@ -37,7 +38,7 @@ object Signal {
                 j >= n - ramp -> 0.5 * (1.0 - cos(PI * (n - j) / ramp))
                 else -> 1.0
             }
-            out[j] = v * Harmonics.CARRIER_AMPLITUDE * envelope
+            out[j] = v * Carriers.CARRIER_AMPLITUDE * envelope
         }
         return out
     }

@@ -1,8 +1,8 @@
 package modem
 
 /**
- * A frame, as a sequence of *symbols*. A symbol is a bitmask over harmonics:
- * bit `k-1` set means "harmonic k is on during this symbol".
+ * A frame, as a sequence of *symbols*. A symbol is a bitmask over carriers:
+ * bit `k-1` set means "carrier k is on during this symbol".
  *
  * ```
  * pilot-only ×2   lead-in: the receiver hears the clock before anything else
@@ -13,24 +13,24 @@ package modem
  * pilot-only ×1  tail
  * ```
  *
- * The clock harmonic is on for the whole frame; the moment it disappears,
+ * The clock carrier is on for the whole frame; the moment it disappears,
  * the frame is over. Everything else — start, data, checksum — rides on its
- * own distinct harmonic.
+ * own distinct carrier.
  */
 object Frames {
-    const val PILOT = 1 shl (Harmonics.PILOT_K - 1)
-    const val START = 1 shl (Harmonics.START_K - 1)
+    const val PILOT = 1 shl (Carriers.PILOT_K - 1)
+    const val START = 1 shl (Carriers.START_K - 1)
 
     const val LEAD_IN_SYMBOLS = 2
     const val TAIL_SYMBOLS = 1
     const val MAX_PAYLOAD = 255
 
-    /** Harmonic mask carrying the 8 data bits of `byte` (no pilot). */
+    /** Carrier mask carrying the 8 data bits of `byte` (no pilot). */
     fun byteToMask(byte: Int): Int {
         var mask = 0
         for (i in 0..7) {
             val bit = byte ushr (7 - i) and 1
-            if (bit == 1) mask = mask or (1 shl (Harmonics.DATA_KS.first + i - 1))
+            if (bit == 1) mask = mask or (1 shl (Carriers.DATA_KS.first + i - 1))
         }
         return mask
     }
@@ -39,7 +39,7 @@ object Frames {
     fun maskToByte(mask: Int): Int {
         var byte = 0
         for (i in 0..7) {
-            val bit = mask ushr (Harmonics.DATA_KS.first + i - 1) and 1
+            val bit = mask ushr (Carriers.DATA_KS.first + i - 1) and 1
             byte = byte or (bit shl (7 - i))
         }
         return byte

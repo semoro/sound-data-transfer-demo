@@ -8,7 +8,7 @@ import kotlin.math.sqrt
 
 /**
  * Goertzel's algorithm: the magnitude of a single frequency inside a window,
- * in one pass over the samples. One filter per harmonic — that is the whole
+ * in one pass over the samples. One filter per carrier — that is the whole
  * receiver: we never look at the full spectrum, only at the ten frequencies
  * the protocol lives on.
  */

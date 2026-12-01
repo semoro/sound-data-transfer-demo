@@ -64,8 +64,8 @@ class SoundModemTest {
     fun separateClockRunsSlow() {
         // Receiver clock 300 ppm fast: it believes its hardware captures at
         // 44100*(1.0003) Hz while the samples actually arrive at 44100 Hz.
-        // Clock error shifts a k-th harmonic by k * f0 * T * eps cycles per
-        // window, so the higher harmonics are the fragile ones — 300 ppm is
+        // Clock error shifts a carrier by (its bin) * eps cycles per window,
+        // so the high-frequency carriers are the fragile ones — 300 ppm is
         // the realistic worst case for phone/laptop audio (crystals are ~20
         // ppm, resampling chains a few hundred).
         val frames = decode(transmit("drifting clocks"), sampleRate = (sr * 1.0003).toInt())
@@ -117,6 +117,26 @@ class SoundModemTest {
         assertEquals(2, frames.size)
         assertEquals("first", frames[0].text)
         assertEquals("second", frames[1].text)
+    }
+
+    @Test
+    fun speakerNonlinearityDoesNotCorrupt() {
+        // Real audio paths are not linear: model a memoryless speaker + mic
+        // with heavy 2nd- and 3rd-order distortion (the loud end of laptop
+        // speaker DSP). This is the "harmonic echo" failure the demo had when
+        // its carriers were a harmonic ladder: there, every pairwise sum and
+        // difference of carriers is another carrier, so the distortion lands
+        // straight on data bits. With the off-harmonic Sidon-set carriers,
+        // every product lands between carriers, where the analysis window
+        // crushes it.
+        val clean = transmit("loud but clean")
+        val distorted = DoubleArray(clean.size) {
+            val x = clean[it]
+            x + 0.25 * x * x + 0.15 * x * x * x
+        }
+        val frames = decode(distorted)
+        assertEquals(1, frames.size)
+        assertEquals("loud but clean", frames[0].text)
     }
 
     @Test

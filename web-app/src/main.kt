@@ -21,8 +21,8 @@ import androidx.compose.ui.window.ComposeViewport
 import kotlinx.browser.document
 import modem.Frames
 import modem.Goertzel
-import modem.HarmonicHistogram
-import modem.Harmonics
+import modem.CarrierHistogram
+import modem.Carriers
 import modem.ProtocolCaption
 import modem.ReceiverPanel
 import modem.Signal
@@ -37,7 +37,7 @@ import modem.SoundDecoder
  * feeds samples into the decoder through [feedSample] — one wasm export
  * call per sample, 44 100 to 48 000 per second of audio.
  *
- * **Send** packs a message into harmonics with the shared [Signal]/[Frames]
+ * **Send** packs a message into carriers with the shared [Signal]/[Frames]
  * and hands the waveform to the page's Web Audio player — sample by sample,
  * through [sampleAt]. The page reports playback position back, so the
  * histogram shows each symbol while it is on the air.
@@ -54,7 +54,7 @@ private enum class AppTab { RECEIVE, SEND }
 
 private var decoder: SoundDecoder? = null
 
-private var recvMagnitudes by mutableStateOf(DoubleArray(Harmonics.COUNT))
+private var recvMagnitudes by mutableStateOf(DoubleArray(Carriers.COUNT))
 private var status by mutableStateOf(SoundDecoder.State.SEARCHING)
 private var framesOk by mutableStateOf(0)
 private var framesBad by mutableStateOf(0)
@@ -102,7 +102,7 @@ fun feedSample(sample: Double) {
 private var tab by mutableStateOf(AppTab.RECEIVE)
 private var message by mutableStateOf("Hello L7!")
 private var sending by mutableStateOf(false)
-private var sendMagnitudes by mutableStateOf(DoubleArray(Harmonics.COUNT))
+private var sendMagnitudes by mutableStateOf(DoubleArray(Carriers.COUNT))
 
 private var pendingSamples: DoubleArray? = null
 private var pendingSymbolMags: Array<DoubleArray>? = null
@@ -114,11 +114,11 @@ private fun sendNow() {
     val symbols = Frames.encode(message)
     val samples = Signal.synthesizeFrame(symbols, SEND_SAMPLE_RATE)
     val mags = Array(symbols.size) { i ->
-        DoubleArray(Harmonics.COUNT).also { m ->
-            for (k in 1..Harmonics.COUNT) {
+        DoubleArray(Carriers.COUNT).also { m ->
+            for (k in 1..Carriers.COUNT) {
                 m[k - 1] = Goertzel.magnitude(
                     samples, i * pendingSymbolLen, pendingSymbolLen,
-                    Harmonics.freq(k), SEND_SAMPLE_RATE,
+                    Carriers.freq(k), SEND_SAMPLE_RATE,
                 )
             }
         }
@@ -212,7 +212,7 @@ private fun SendTab() {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            "Pack a message into distinct harmonics and play it on the speaker. " +
+            "Pack a message into distinct off-harmonic carriers and play it on the speaker. " +
                 "The receiver can be another device — or this tab, on the Receive side.",
             style = MaterialTheme.typography.bodySmall,
         )
@@ -227,7 +227,7 @@ private fun SendTab() {
             onClick = { sendNow() },
             enabled = !sending && message.isNotEmpty(),
         ) { Text(if (sending) "on air..." else "Send to speaker") }
-        HarmonicHistogram(sendMagnitudes, Modifier.fillMaxWidth())
+        CarrierHistogram(sendMagnitudes, Modifier.fillMaxWidth())
         ProtocolCaption()
     }
 }

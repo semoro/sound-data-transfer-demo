@@ -27,16 +27,16 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import modem.Frames
-import modem.HarmonicHistogram
-import modem.Harmonics
+import modem.CarrierHistogram
+import modem.Carriers
 import modem.ProtocolCaption
 import modem.SoundDecoder
 import java.awt.Toolkit
 import kotlin.concurrent.thread
 
 /**
- * L7 demo, transmitter side. Packs a message into distinct harmonics of a
- * single 500 Hz fundamental — one harmonic per role, one byte per symbol —
+ * L7 demo, transmitter side. Packs a message into distinct off-harmonic carriers — one
+ * carrier per role, one byte per symbol —
  * and plays it on the speaker, with the packing shown live as a histogram.
  */
 fun main() = application {
@@ -57,7 +57,7 @@ fun Transmitter() {
     var message by remember { mutableStateOf("Hello L7!") }
     var transmitting by remember { mutableStateOf(false) }
     var listening by remember { mutableStateOf(false) }
-    var magnitudes by remember { mutableStateOf(DoubleArray(Harmonics.COUNT)) }
+    var magnitudes by remember { mutableStateOf(DoubleArray(Carriers.COUNT)) }
     val log = remember { mutableStateListOf<String>() }
     val decoder = remember { SoundDecoder(44100) }
 
@@ -84,15 +84,15 @@ fun Transmitter() {
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("Data over sound — harmonic packing", style = MaterialTheme.typography.headlineSmall)
+        Text("Data over sound — off-harmonic carrier packing", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "The message is packed into distinct harmonics of one 500 Hz fundamental: " +
+            "The message is packed into distinct carriers, each on an integer bin of the symbol rate: " +
                 "k=1 is the clock the receiver synchronizes on, k=2 marks the frame start, " +
                 "k=3..10 carry one byte per 120 ms symbol. The phone hears it with its own clock.",
             style = MaterialTheme.typography.bodySmall,
         )
 
-        HarmonicHistogram(magnitudes, Modifier.fillMaxWidth())
+        CarrierHistogram(magnitudes, Modifier.fillMaxWidth())
         ProtocolCaption()
 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -106,7 +106,7 @@ fun Transmitter() {
                 enabled = !transmitting && message.isNotEmpty(),
                 onClick = {
                     transmitting = true
-                    magnitudes = DoubleArray(Harmonics.COUNT)
+                    magnitudes = DoubleArray(Carriers.COUNT)
                     log.add(0, "sending \"${message}\" (${message.toByteArray(Charsets.UTF_8).size} bytes)")
                     thread {
                         Speaker.play(

@@ -1,15 +1,14 @@
 # Sound data transfer demo
 
 Two computers that share **no wire, no clock, and no time base at all** can
-still pass bytes — if the sender packs data into **distinct harmonics of one
-fundamental** and ships its own clock inside the signal, the receiver can
-synchronize on it, align to a start marker, and read one byte per symbol
+still pass bytes — if the sender packs data into **distinct carriers** and
+ships its own clock inside the signal, the receiver can synchronize on it, align to a start marker, and read one byte per symbol
 using nothing but its local clock.
 
 That is what a modem is: not modulation for its own sake, but a **clock
 agreement smuggled through the channel**. A laptop speaker is the transmitter;
 a phone, another laptop's mic, or a browser tab — each on its own clock —
-decodes it live, with a histogram showing the harmonics as they arrive.
+decodes it live, with a histogram showing the carriers as they arrive.
 
 Built with the [Kotlin toolchain (Amper)](https://kotlin-toolchain.org):
 one `shared` module holds the entire protocol (pure Kotlin), compiled to
@@ -19,33 +18,48 @@ JVM, Android, and WebAssembly.
 
 | module | role |
 |---|---|
-| `desktop` | transmitter: packs a message into harmonics, plays it, shows the packing live as a histogram. *Listen on mic* also makes it a receiver, so the loop closes on one machine |
+| `desktop` | transmitter: packs a message into carriers, plays it, shows the packing live as a histogram. *Listen on mic* also makes it a receiver, so the loop closes on one machine |
 | `android-app` | receiver on the phone: live histogram, receiver state machine, decoded frames |
 | `web-app` | the whole demo in a browser tab, as WebAssembly: a **Send** tab (pack + play, with the live packing histogram) and a **Receive** tab (the same shared decoder, fed by the page's microphone capture) — [live on GitHub Pages](https://semoro.github.io/sound-data-transfer-demo/) |
-| `shared` | the whole protocol: harmonic layout, framing, checksum, synthesis, Goertzel filtering, the separate-clock decoder, and the UI panel shared by all receivers |
+| `shared` | the whole protocol: off-harmonic carrier layout, framing, checksum, synthesis, Goertzel filtering, the separate-clock decoder, and the UI panel shared by all receivers |
 
-## The packing: one harmonic, one role
+## The packing: one carrier, one role
 
-Every carrier is a harmonic k·500 Hz of a single fundamental, and each
-harmonic has a fixed role, so **the spectrum is the protocol**:
+Every carrier is a distinct frequency, and each has a fixed role, so **the
+spectrum is the protocol**:
 
 | k | frequency | role | on when |
 |---|-----------|------|---------|
-| 1 | 500 Hz | clock | whole frame — the receiver's only timing source |
-| 2 | 1000 Hz | start | one symbol: "frame begins here" (like a UART start bit) |
-| 3–10 | 1500–5000 Hz | data b7…b0 | one byte per symbol, on = 1, off = 0 |
+| 1 | 1550 Hz | clock | whole frame — the receiver's only timing source |
+| 2 | 1933 Hz | start | one symbol: "frame begins here" (like a UART start bit) |
+| 3–10 | 2308–4508 Hz | data b7…b0 | one byte per symbol, on = 1, off = 0 |
 
-A symbol is 120 ms, so f0·T = 60: **every harmonic completes an integer number
-of cycles inside every symbol.** Two consequences:
+Two rules place the carriers, and both come from the same number: the symbol
+T = 120 ms.
 
-1. Any two harmonics are orthogonal over *any* window of exactly one symbol
-   — bit 3 doesn't leak into bit 5 even though the receiver's window isn't
-   aligned to anything.
-2. Symbols concatenate phase-continuously with zero bookkeeping: each symbol
-   starts at phase 0 and ends at phase 0.
+1. **Every carrier sits on an integer bin of the symbol rate** (f = m/T for
+   an integer m). Each carrier then completes exactly m cycles inside every
+   symbol, which makes all ten carriers mutually orthogonal over *any*
+   window of exactly one symbol — no shared clock needed — and lets symbols
+   concatenate phase-continuously with zero bookkeeping.
+2. **The carriers are deliberately not harmonics of each other.** Real audio
+   paths are not linear — laptop speaker DSP, mic preamps — and a nonlinear
+   channel multiplies tones together. On a harmonic ladder (500, 1000,
+   1500 …) every pairwise sum and difference is another rung of the same
+   ladder: intermodulation lands *exactly on* data bits, and the receiver
+   reads ghosts as ones. The demo learned this the fun way — its first
+   version was a harmonic ladder and real speakers kept feeding it echoes.
+   The bins here form a **Sidon set** (all pairwise sums distinct, no three
+   in arithmetic progression): no low-order product of the audio path —
+   m_i+m_j, m_i−m_j, 2m_i, 2m_i−m_j, m_i+m_j−m_k, 3m_i — can land on a
+   carrier. Products that land *between* carriers don't matter: the receiver
+   only measures the ten bins the protocol lives on, and a tone one bin away
+   reads as zero. The `speakerNonlinearityDoesNotCorrupt` test pins this by
+   distorting the whole frame with 2nd- and 3rd-order nonlinearity before
+   decoding.
 
-The frame is pilot-only lead-in ×2, start, length, payload bytes, additive
-checksum, pilot-only tail — roughly 8 bytes/s over the air:
+The frame is clock-only lead-in ×2, start, length, payload bytes, additive
+checksum, clock-only tail — roughly 8 bytes/s over the air:
 
 ```text
 clk    ────────┐┌──────┬────────────────────────┬────────┐┌────────
@@ -57,26 +71,26 @@ data   ─────────┘      └ len │ b0 │ b1 │ … │ bN 
 
 The receiver never knows when a frame starts. It slides a one-symbol analysis
 window over the microphone stream, one sixteenth of a symbol at a time, and
-runs a Goertzel filter per harmonic — ten single-frequency measurements, no
+runs a Goertzel filter per carrier — ten single-frequency measurements, no
 FFT, no knowledge of the future:
 
-1. **Searching** — nothing but noise floor (which each harmonic tracks for
-   itself). The moment the 500 Hz clock harmonic stands out, a frame is on
+1. **Searching** — nothing but noise floor (which each carrier tracks for
+   itself). The moment the 1550 Hz clock carrier stands out, a frame is on
    the air.
-2. **Syncing** — the start harmonic rises as the window slides into the start
+2. **Syncing** — the start carrier rises as the window slides into the start
    symbol. The receiver watches it peak and *stop peaking*; the window where
    it peaked defines symbol zero. Alignment error: under 1/16 of a symbol.
    This is the clock agreement being made, out of sound alone.
 3. **Receiving** — from here the receiver just counts its own samples: one
-   window per symbol, thresholds are relative (a data harmonic counts as "1"
-   at ~22% of the clock harmonic, and above its own noise floor), so
-   distance and volume stop mattering. The clock harmonic disappearing ends
+   window per symbol, thresholds are relative (a data carrier counts as "1"
+   at ~22% of the clock carrier, and above its own noise floor), so
+   distance and volume stop mattering. The clock carrier disappearing ends
    the frame. Length, payload, checksum — then the additive checksum decides
    whether what arrived is a message or garbage.
 
-The honest limitation is worth pointing at too: a clock error ε shifts the
-k-th harmonic by k·f0·T·ε cycles per window, so **the high harmonics fail
-first** — 0.2% of clock error is fatal to b0 at 5 kHz while the clock itself
+The honest limitation is worth pointing at too: a clock error ε shifts a
+carrier by (its bin) · ε cycles per window, so **the high-frequency carriers
+fail first** — 0.2% of clock error is fatal to b0 at 4.5 kHz while the clock
 barely notices. Real modems track the pilot continuously for exactly this
 reason; this demo gets away without it because phones and laptops agree on
 the second to within ~100 ppm. The tests pin that boundary
@@ -106,20 +120,20 @@ Or just open the deployed copy:
   page's JS is only plumbing: every JS↔wasm crossing is an exported function
   with primitive parameters — samples go in and out one `Double` at a time.
 - **Desktop transmitter**: type a message, press *Send to speaker*. Moderate
-  volume — a clipping speaker distorts the carriers into each other (the
-  harmonics are related, so nonlinearity leaks bit 3 into bit 6, visible in
-  the histogram as bars that shouldn't be there).
+  volume — the carrier placement keeps low-order distortion products off
+  the data bins (that's the Sidon set doing its job), but a clipping speaker
+  is a limit, not a linear channel.
 - **Android receiver**: the APK from `./kotlin build` lives in
   `build/tasks/_android-app_buildAndroidDebug/`; grant the microphone
   permission when asked.
 
 ## Files
 
-- `shared/src/` — `Harmonics.kt` (roles), `Frames.kt` (byte ↔ harmonic mask,
-  framing, checksum), `Signal.kt` (synthesis), `Goertzel.kt`
-  (per-harmonic filter), `SoundDecoder.kt` (the separate-clock state
-  machine), `Utf8.kt`, `HarmonicHistogram.kt` + `ReceiverPanel.kt`
-  (the live histogram and receiver UI, shared).
+- `shared/src/` — `Carriers.kt` (roles and the Sidon-set placement),
+  `Frames.kt` (byte ↔ carrier mask, framing, checksum), `Signal.kt`
+  (synthesis), `Goertzel.kt` (per-carrier filter), `SoundDecoder.kt` (the
+  separate-clock state machine), `Utf8.kt`, `CarrierHistogram.kt` +
+  `ReceiverPanel.kt` (the live histogram and receiver UI, shared).
 - `desktop/src/` — transmitter UI, `Speaker.kt`/`Mic.kt` (JVM audio).
 - `android-app/src/` — receiver UI, `AudioRecord` loop.
 - `web-app/` — the demo as WebAssembly, with Send and Receive tabs:

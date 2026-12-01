@@ -33,15 +33,15 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.activity.ComponentActivity
-import modem.Harmonics
+import modem.Carriers
 import modem.ReceiverPanel
 import modem.SoundDecoder
 
 /**
  * L7 demo, receiver side. The phone listens with its own clock — there is no
  * shared time base with the transmitter. It discovers the 500 Hz clock
- * harmonic, aligns on the start harmonic, and reads one byte per symbol off
- * the eight data harmonics, showing the received spectrum as a histogram.
+ * carrier, aligns on the start carrier, and reads one byte per symbol off
+ * the eight data carriers, showing the received spectrum as a histogram.
  */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,7 +68,7 @@ fun Receiver() {
         granted = it
     }
 
-    var magnitudes by remember { mutableStateOf(DoubleArray(Harmonics.COUNT)) }
+    var magnitudes by remember { mutableStateOf(DoubleArray(Carriers.COUNT)) }
     var state by remember { mutableStateOf(SoundDecoder.State.SEARCHING) }
     var framesOk by remember { mutableIntStateOf(0) }
     var framesBad by remember { mutableIntStateOf(0) }
@@ -124,7 +124,7 @@ fun Receiver() {
 
         if (!granted) {
             Text(
-                "The receiver needs the microphone to hear the transmitter's clock harmonic.",
+                "The receiver needs the microphone to hear the transmitter's clock carrier.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Button(onClick = { launcher.launch(Manifest.permission.RECORD_AUDIO) }) {

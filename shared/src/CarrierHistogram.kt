@@ -24,12 +24,16 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.pow
 
 /**
- * The protocol made visible: one bar per harmonic, tallest bar scaled to
+ * The protocol made visible: one bar per carrier, tallest bar scaled to
  * full height. The roles stay fixed — clock amber, start blue, data green —
  * so you can watch bytes being packed into (or recovered from) sound.
+ * With truly linear audio the bars are exactly the sent bits; the honest
+ * value of this histogram on real hardware is watching the *ghosts* —
+ * off-carrier energy smeared in by the nonlinear path — miss the bars that
+ * matter, by design.
  */
 @Composable
-fun HarmonicHistogram(
+fun CarrierHistogram(
     magnitudes: DoubleArray,
     modifier: Modifier = Modifier,
 ) {
@@ -39,7 +43,7 @@ fun HarmonicHistogram(
             modifier = Modifier.fillMaxWidth().height(200.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            for (k in 1..Harmonics.COUNT) {
+            for (k in 1..Carriers.COUNT) {
                 Box(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     contentAlignment = Alignment.BottomCenter,
@@ -51,8 +55,8 @@ fun HarmonicHistogram(
                             .fillMaxHeight(if (frac.isNaN()) 0.02f else frac.coerceAtLeast(0.02f))
                             .background(
                                 color = when (k) {
-                                    Harmonics.PILOT_K -> Color(0xFFFFB300)
-                                    Harmonics.START_K -> Color(0xFF2979FF)
+                                    Carriers.PILOT_K -> Color(0xFFFFB300)
+                                    Carriers.START_K -> Color(0xFF2979FF)
                                     else -> Color(0xFF43A047)
                                 },
                                 shape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp),
@@ -65,23 +69,23 @@ fun HarmonicHistogram(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            for (k in 1..Harmonics.COUNT) {
+            for (k in 1..Carriers.COUNT) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        Harmonics.label(k),
+                        Carriers.label(k),
                         modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                         style = TextStyle(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = when (k) {
-                                Harmonics.PILOT_K -> Color(0xFFFFB300)
-                                Harmonics.START_K -> Color(0xFF2979FF)
+                                Carriers.PILOT_K -> Color(0xFFFFB300)
+                                Carriers.START_K -> Color(0xFF2979FF)
                                 else -> Color(0xFF43A047)
                             },
                         ),
                     )
                     Text(
-                        Harmonics.freqLabel(k),
+                        Carriers.freqLabel(k),
                         modifier = Modifier.fillMaxWidth(),
                         style = TextStyle(fontSize = 8.sp, fontFamily = FontFamily.Monospace),
                     )
@@ -95,7 +99,7 @@ fun HarmonicHistogram(
 @Composable
 fun ProtocolCaption(modifier: Modifier = Modifier) {
     Text(
-        "10 harmonics of 500 Hz · clock k=1 · start k=2 · data b7..b0 on k=3..10 · 1 byte / 120 ms",
+        "10 off-harmonic carriers, integer bins of 8⅓ Hz · clk · start · b7..b0 · 1 byte / 120 ms",
         modifier = modifier,
         style = MaterialTheme.typography.labelSmall,
     )

@@ -1,6 +1,6 @@
 import modem.Frames
 import modem.Goertzel
-import modem.Harmonics
+import modem.Carriers
 import modem.Signal
 import java.io.ByteArrayOutputStream
 import javax.sound.sampled.AudioFormat
@@ -9,7 +9,7 @@ import javax.sound.sampled.SourceDataLine
 import kotlin.math.roundToInt
 
 /**
- * The transmitter: packs the message into harmonics and plays it on the
+ * The transmitter: packs the message into carriers and plays it on the
  * default speaker. After each symbol it reports the magnitudes the
  * receiver's Goertzel bank will see, so the histogram shows the real signal.
  */
@@ -54,9 +54,9 @@ object Speaker {
                 out.write(bytes.toByteArray(), 0, samples.size * 2)
 
                 // what the receiver's ten Goertzel filters see for this symbol
-                val magnitudes = DoubleArray(Harmonics.COUNT)
-                for (k in 1..Harmonics.COUNT) {
-                    magnitudes[k - 1] = Goertzel.magnitude(samples, Harmonics.freq(k), SAMPLE_RATE)
+                val magnitudes = DoubleArray(Carriers.COUNT)
+                for (k in 1..Carriers.COUNT) {
+                    magnitudes[k - 1] = Goertzel.magnitude(samples, Carriers.freq(k), SAMPLE_RATE)
                 }
                 onSymbol(magnitudes)
             }

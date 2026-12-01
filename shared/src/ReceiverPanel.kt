@@ -34,13 +34,13 @@ fun ReceiverPanel(
     ) {
         Text(
             when (state) {
-                SoundDecoder.State.SEARCHING -> "own clock running — waiting for the 500 Hz clock harmonic..."
-                SoundDecoder.State.SYNCING -> "clock heard — aligning on the start harmonic..."
-                SoundDecoder.State.RECEIVING -> "frame locked — reading bytes off the data harmonics"
+                SoundDecoder.State.SEARCHING -> "own clock running — waiting for the clock carrier..."
+                SoundDecoder.State.SYNCING -> "clock heard — aligning on the start carrier..."
+                SoundDecoder.State.RECEIVING -> "frame locked — reading bytes off the data carriers"
             },
             style = MaterialTheme.typography.bodyMedium,
         )
-        HarmonicHistogram(magnitudes, Modifier.fillMaxWidth())
+        CarrierHistogram(magnitudes, Modifier.fillMaxWidth())
         ProtocolCaption()
         Text("frames ok: $framesOk · bad: $framesBad", style = MaterialTheme.typography.labelMedium)
         Text("received", style = MaterialTheme.typography.labelMedium)

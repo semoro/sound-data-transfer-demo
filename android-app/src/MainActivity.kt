@@ -12,11 +12,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.Switch
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,6 +30,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -68,6 +72,8 @@ fun Receiver() {
         granted = it
     }
 
+    var showReasoning by remember { mutableStateOf(false) }
+    val reasoning = remember { mutableStateListOf<String>() }
     var magnitudes by remember { mutableStateOf(DoubleArray(Carriers.COUNT)) }
     var state by remember { mutableStateOf(SoundDecoder.State.SEARCHING) }
     var framesOk by remember { mutableIntStateOf(0) }
@@ -89,7 +95,10 @@ fun Receiver() {
             received.add("microphone unavailable")
             return@LaunchedEffect
         }
-        val decoder = SoundDecoder(SAMPLE_RATE)
+        val decoder = SoundDecoder(SAMPLE_RATE, onDebug = {
+            reasoning.add(0, it)
+            while (reasoning.size > 300) reasoning.removeAt(reasoning.size - 1)
+        })
         record.startRecording()
         try {
             while (true) {
@@ -131,6 +140,17 @@ fun Receiver() {
                 Text("Allow microphone")
             }
         } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("decoder reasoning", style = MaterialTheme.typography.labelSmall)
+                Switch(checked = showReasoning, onCheckedChange = { showReasoning = it })
+            }
+            if (showReasoning) {
+                LazyColumn(modifier = Modifier.fillMaxWidth().height(120.dp)) {
+                    items(reasoning) { entry ->
+                        Text(entry, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 10.sp))
+                    }
+                }
+            }
             ReceiverPanel(magnitudes, state, framesOk, framesBad, received)
         }
     }

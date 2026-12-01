@@ -23,8 +23,8 @@ is per platform:
   press *Send to speaker* — the laptop plays it. The histogram shows the
   packing live: one bar per carrier, clock amber, start blue, data green.
   *Listen on mic* turns the same laptop into its own receiver (a real
-  loopback: the mic hears the speaker), so the demo works without a phone —
-  handy for rehearsal.
+  loopback: the mic hears the speaker), and every receiver can stream the
+  decoder's live reasoning (ticks, margins, abort reasons).
 - **Android receiver** (APK from `./kotlin build`, in
   `build/tasks/_android-app_buildAndroidDebug/`): grant the microphone
   permission, hold the phone near the laptop. Status line walks through the
@@ -141,7 +141,9 @@ away without it because phones and laptops agree on the second to within
   `SoundDecoder.kt` (the tick-synced state machine), `Utf8.kt` (the codec
   the web target forced into existence), `CarrierHistogram.kt` +
   `ReceiverPanel.kt` (the live histogram and receiver UI, shared).
-- `desktop/src/` — transmitter UI, `Speaker.kt`/`Mic.kt` (JVM audio).
+- `desktop/src/` — transmitter UI, `Speaker.kt`/`Mic.kt` (JVM audio),
+  `Wav.kt` + `Analyzer.kt` (WAV I/O and the recording analysis tools:
+  timeline, per-carrier levels, tick quality, auto-diagnosis).
 - `android-app/src/` — receiver UI, `AudioRecord` loop.
 - `web-app/` — the demo as WebAssembly, with Send and Receive tabs:
   `index.html` (mic capture, Web Audio playback, the JS↔wasm sample pump),

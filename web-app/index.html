@@ -30,7 +30,9 @@
 <body>
 <div id="gate">
   <span class="title">Sound modem · WebAssembly</span>
-  <button id="mic-btn" disabled>loading the wasm module…</button>
+  <button id="mic-btn" disabled>Enable microphone</button>
+  <button id="rec-btn" disabled>record</button>
+  <button id="save-btn" disabled>save .wav</button>
   <span class="status" id="mic-status"></span>
 </div>
 <div id="panel"></div>
@@ -44,8 +46,41 @@ const status = document.getElementById('mic-status');
 // the Send tab's frame is pumped out from here.
 const app = await import('./web-app.mjs');
 button.disabled = false;
-button.textContent = 'Enable microphone';
 status.textContent = 'the Receive tab needs the microphone — browsers require a click first';
+
+const recBtn = document.getElementById('rec-btn');
+const saveBtn = document.getElementById('save-btn');
+let recording = false;
+const recChunks = [];
+// record what the mic hears, so a failing transfer can be analyzed offline
+// in the desktop tools
+recBtn.onclick = () => {
+  recording = !recording;
+  recBtn.textContent = recording ? 'stop' : 'record';
+  if (!recording && recChunks.length) saveBtn.disabled = false;
+};
+saveBtn.onclick = () => {
+  if (!recChunks.length) return;
+  const rate = audioCtx.sampleRate;
+  const len = recChunks.reduce((a, c) => a + c.length, 0);
+  const buf = new ArrayBuffer(44 + len * 2);
+  const v = new DataView(buf);
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + len * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, 'data'); v.setUint32(40, len * 2, true);
+  let off = 44;
+  for (const c of recChunks) for (let i = 0; i < c.length; i++) {
+    const s = Math.max(-1, Math.min(1, c[i]));
+    v.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7FFF, true); off += 2;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+  a.download = 'mic-recording.wav';
+  a.click();
+};
 
 // one audio graph for both directions: the Send tab plays through it and,
 // with the microphone enabled, the Receive tab can hear the same tab.
@@ -71,6 +106,9 @@ button.onclick = async () => {
     processor.onaudioprocess = (e) => {
       const data = e.inputBuffer.getChannelData(0);
       for (let i = 0; i < data.length; i++) app.feedSample(data[i]);
+      if (recording && recChunks.reduce((a, c) => a + c.length, 0) < 30 * ctx.sampleRate) {
+        recChunks.push(new Float32Array(data));
+      }
     };
     source.connect(processor);
     // a ScriptProcessor only runs while connected to a destination — sink it
@@ -81,6 +119,7 @@ button.onclick = async () => {
     sink.connect(ctx.destination);
 
     status.textContent = 'listening — receiver clock: ' + ctx.sampleRate + ' Hz';
+    recBtn.disabled = false;
   } catch (err) {
     status.textContent = 'microphone failed: ' + err;
     button.disabled = false;

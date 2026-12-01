@@ -1,6 +1,7 @@
 package modem
 
 import kotlin.concurrent.Volatile
+import kotlin.math.roundToInt
 
 /**
  * The receiver, running on its own clock.
@@ -26,7 +27,19 @@ import kotlin.concurrent.Volatile
  * full symbol window, and the two clock carriers over a half-symbol window
  * for the tick's sign.
  */
-class SoundDecoder(val sampleRate: Int) {
+class SoundDecoder(
+    val sampleRate: Int,
+    /** Optional debug stream: clock transitions, ticks, per-symbol decode margins, abort reasons. */
+    val onDebug: ((String) -> Unit)? = null,
+    /** Optional: every symbol boundary observed on the ticking clock, as a stream position. */
+    val onTick: ((Long) -> Unit)? = null,
+) {
+    private fun dbg(line: String) {
+        onDebug?.invoke(line)
+    }
+
+
+
 
     class FrameResult(val bytes: ByteArray, val checksumOk: Boolean) {
         val text: String? = if (checksumOk) Utf8.decode(bytes) else null
@@ -148,6 +161,10 @@ class SoundDecoder(val sampleRate: Int) {
             else -> State.SEARCHING
         }
 
+        if (clockTicking != clockWasTicking) {
+            dbg(if (clockTicking) "clock: ticking from $endExclusive" else "clock: silent at $endExclusive")
+        }
+
         if (clockTicking) {
             if (!clockWasTicking) lastSignPositive = true // fresh frame: re-arm the tick
             copyWindow(endExclusive, halfWindow, halfLen)
@@ -166,20 +183,26 @@ class SoundDecoder(val sampleRate: Int) {
             }
         } else if (clockWasTicking) {
             // the clock went silent: whatever we were doing is over
-            if (phase == State.RECEIVING) abort()
+            if (phase == State.RECEIVING) abort("clock went silent mid-frame")
         }
         clockWasTicking = clockTicking
     }
 
     /** A symbol boundary was just observed at `boundary`. */
     private fun onTick(boundary: Long) {
+        onTick?.invoke(boundary)
         when (phase) {
             State.SEARCHING -> {
                 // check whether the symbol starting here is the start symbol
+                dbg("tick at $boundary — hunting the start symbol")
                 pendingTickBoundary = boundary
                 pendingCheckEnd = boundary + winLen
             }
-            State.RECEIVING -> latestTickBoundary = boundary
+            State.RECEIVING -> {
+                val grid = decodeBoundary + winLen
+                dbg("tick at $boundary — grid $grid, off by ${boundary - grid}")
+                latestTickBoundary = boundary
+            }
             State.SYNCING -> Unit
         }
     }
@@ -194,6 +217,7 @@ class SoundDecoder(val sampleRate: Int) {
         if (clockRef < MIN_CLOCK_TOTAL) return
         val startMag = mags[Carriers.START_K]
         if (startMag > maxOf(floor[Carriers.START_K] * CLOCK_FLOOR_FACTOR, clockRef * START_RATIO)) {
+            dbg("start symbol found at $tick — frame locked, length symbol follows")
             phase = State.RECEIVING
             state = State.RECEIVING
             byteIndex = 0
@@ -208,17 +232,24 @@ class SoundDecoder(val sampleRate: Int) {
         measureAll(decodeBoundary + winLen)
         val clockRef = mags[Carriers.CLOCK_A_K] + mags[Carriers.CLOCK_B_K]
         if (clockRef < MIN_CLOCK_TOTAL) {
-            abort()
+            abort("clock too weak in the decode window ending ${decodeBoundary + winLen}")
             return
         }
 
         var mask = 0
+        var onMargin = Double.MAX_VALUE  // weakest "1" bit: how far above its threshold
+        var offPeak = 0.0                 // strongest "0" bit: how close to firing
         for (k in Carriers.DATA_KS) {
             val threshold = maxOf(
                 floor[k] * DATA_FLOOR_FACTOR,
                 clockRef * DATA_CLOCK_RATIO,
             )
-            if (mags[k] > threshold) mask = mask or (1 shl (k - 1))
+            if (mags[k] > threshold) {
+                mask = mask or (1 shl (k - 1))
+                onMargin = minOf(onMargin, mags[k] / threshold)
+            } else {
+                offPeak = maxOf(offPeak, mags[k] / threshold)
+            }
         }
 
         // advance to the next symbol: the freshest tick if it is where the
@@ -231,11 +262,15 @@ class SoundDecoder(val sampleRate: Int) {
         }
 
         val byte = Frames.maskToByte(mask)
+        dbg(
+            "sym $byteIndex byte=$byte clockRef=${clockRef.roundToInt()} " +
+                "onMargin=${((onMargin * 100).roundToInt()) / 100.0} offPeak=${((offPeak * 100).roundToInt()) / 100.0}"
+        )
         when (byteIndex) {
             0 -> {
                 length = byte
                 if (length < 1 || length > Frames.MAX_PAYLOAD) {
-                    abort()
+                    abort("bad length byte: $length (lost sync?)")
                 } else {
                     byteIndex = 1
                 }
@@ -255,7 +290,8 @@ class SoundDecoder(val sampleRate: Int) {
         }
     }
 
-    private fun abort() {
+    private fun abort(reason: String) {
+        dbg("abort: $reason")
         phase = State.SEARCHING
         state = State.SEARCHING
         pendingTickBoundary = -1

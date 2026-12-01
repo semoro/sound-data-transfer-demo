@@ -18,7 +18,7 @@ JVM, Android, and WebAssembly.
 
 | module | role |
 |---|---|
-| `desktop` | transmitter: packs a message into carriers, plays it, shows the packing live as a histogram. *Listen on mic* also makes it a receiver, so the loop closes on one machine |
+| `desktop` | transmitter: packs a message into carriers, plays it, shows the packing live as a histogram. *Listen on mic* makes it a receiver, and the *Analyze* tab decodes any WAV recording with the real decoder, plots the carrier timeline, and names the usual failures (clipping, response tilt, ghosts, tick jitter) |
 | `android-app` | receiver on the phone: live histogram, receiver state machine, decoded frames |
 | `web-app` | the whole demo in a browser tab, as WebAssembly: a **Send** tab (pack + play, with the live packing histogram) and a **Receive** tab (the same shared decoder, fed by the page's microphone capture) — [live on GitHub Pages](https://semoro.github.io/sound-data-transfer-demo/) |
 | `shared` | the whole protocol: off-harmonic carrier layout, framing, checksum, synthesis, Goertzel filtering, the separate-clock decoder, and the UI panel shared by all receivers |
@@ -116,7 +116,9 @@ away without it because phones and laptops agree on the second to within
   (synthesis), `Goertzel.kt` (per-carrier filter), `SoundDecoder.kt` (the
   tick-synced state machine), `Utf8.kt`, `CarrierHistogram.kt` +
   `ReceiverPanel.kt` (the live histogram and receiver UI, shared).
-- `desktop/src/` — transmitter UI, `Speaker.kt`/`Mic.kt` (JVM audio).
+- `desktop/src/` — transmitter UI, `Speaker.kt`/`Mic.kt` (JVM audio),
+  `Wav.kt` + `Analyzer.kt` (WAV I/O and the recording analysis tools:
+  timeline, per-carrier levels, tick quality, auto-diagnosis).
 - `android-app/src/` — receiver UI, `AudioRecord` loop.
 - `web-app/` — the demo as WebAssembly, with Send and Receive tabs:
   `index.html` (mic capture, Web Audio playback, the JS↔wasm sample pump),

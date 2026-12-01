@@ -30,6 +30,13 @@ object Analyzer {
     )
 
     fun analyze(samplesIn: DoubleArray, sampleRate: Int): Result {
+        if (samplesIn.isEmpty()) {
+            return Result(
+                sampleRate, 0, 0.0, 0.0, emptyList(), emptyList(), emptyList(), emptyList(),
+                "DIAGNOSIS: EMPTY RECORDING — the header says ${sampleRate} Hz but there is " +
+                    "not a single sample. The recording pipeline captured nothing.",
+            )
+        }
         val winLen = Signal.symbolLength(sampleRate)
         val hop = (winLen / 16).coerceAtLeast(1)
 

@@ -93,12 +93,12 @@ object Wav {
             raf.writeBytes("WAVE")
             raf.writeBytes("fmt ")
             raf.write(leBytes(16))
-            raf.write(leBytes(1))            // PCM
-            raf.write(leBytes(1))            // mono
+            raf.write(leShort2(1))            // PCM
+            raf.write(leShort2(1))            // mono
             raf.write(leBytes(sampleRate))
             raf.write(leBytes(sampleRate * 2))
-            raf.write(leBytes(2))            // block align
-            raf.write(leBytes(16))            // bits
+            raf.write(leShort2(2))            // block align
+            raf.write(leShort2(16))            // bits
             raf.writeBytes("data")
             raf.write(leBytes(dataSize))
             for (s in samples) {
@@ -121,4 +121,7 @@ object Wav {
         (v and 0xFF).toByte(), ((v shr 8) and 0xFF).toByte(),
         ((v shr 16) and 0xFF).toByte(), ((v shr 24) and 0xFF).toByte(),
     )
+
+    private fun leShort2(v: Int): ByteArray =
+        byteArrayOf((v and 0xFF).toByte(), ((v shr 8) and 0xFF).toByte())
 }

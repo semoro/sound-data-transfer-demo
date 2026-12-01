@@ -169,7 +169,7 @@ private fun ListenTab() {
     var showReasoning by remember { mutableStateOf(false) }
     val received = remember { mutableStateListOf<String>() }
     val reasoning = remember { mutableStateListOf<String>() }
-    val micRing = ArrayDeque<Double>()
+    val micRing = remember { ArrayDeque<Double>() }
     val decoder = remember {
         SoundDecoder(
             44100,

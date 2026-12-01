@@ -16,7 +16,8 @@ solved here with a speaker and a microphone.
 
 ## The demo
 
-Three receivers, one transmitter, one shared `SoundDecoder`:
+Every end of the demo runs the same shared protocol; only the audio plumbing
+is per platform:
 
 - **Desktop transmitter** (`./kotlin run --module desktop`): type a message,
   press *Send to speaker* — the laptop plays it. The histogram shows the
@@ -29,14 +30,14 @@ Three receivers, one transmitter, one shared `SoundDecoder`:
   permission, hold the phone near the laptop. Status line walks through the
   receiver's state machine, the histogram shows what actually arrived,
   received frames accumulate in the log.
-- **Browser receiver** (`web-app/`, compiled to WebAssembly):
+- **Browser app** (`web-app/`, compiled to WebAssembly):
   `web-app/build-web.sh --serve` assembles `web-app/dist/` and serves it at
-  http://127.0.0.1:8097 — click *Enable microphone* in the page. The same
-  Kotlin decoder runs inside the browser tab; the page's JS only captures
-  samples and feeds them across the JS→wasm boundary one by one, via the
-  `@JsExport`ed `startReceiver` / `feedSample`. Needs a browser with Wasm GC
-  (Chrome 130+, Safari 18.2+, Firefox 134+) and a click, because
-  `getUserMedia` demands a user gesture.
+  http://127.0.0.1:8097 — two tabs: **Send** packs a message into harmonics
+  and plays it through Web Audio (the live histogram follows each symbol on
+  air), **Receive** is the same Kotlin decoder as the phone, fed by the
+  page's mic capture. With the microphone enabled, the tab can hear itself —
+  the whole modem inside one browser window. Needs a browser with Wasm GC
+  (Chrome 130+, Safari 18.2+, Firefox 134+).
 
 Protocol tests run without any hardware: `./kotlin test -p jvm` — the same
 waveform the speaker plays is fed straight into the decoder, including noisy,
@@ -115,10 +116,11 @@ to within ~100 ppm. The tests pin that boundary (`separateClockRunsSlow`).
   `ReceiverPanel.kt` (the live histogram and receiver UI, shared).
 - `desktop/src/` — transmitter UI, `Speaker.kt`/`Mic.kt` (JVM audio).
 - `android-app/src/` — receiver UI, `AudioRecord` loop.
-- `web-app/` — receiver as WebAssembly: Compose UI + `@JsExport` bridge;
-  `index.html` (mic capture), `build-web.sh` (assembles `dist/`: the wasm,
-  its loaders, the skiko renderer from the local maven cache, vendored
-  `@js-joda`), `serve.py` (correct MIME for `.wasm`/`.mjs`, no caching).
+- `web-app/` — the demo as WebAssembly, with Send and Receive tabs:
+  `index.html` (mic capture, Web Audio playback, the JS↔wasm sample pump),
+  `build-web.sh` (assembles `dist/`: the wasm, its loaders, the skiko
+  renderer from the local maven cache, vendored `@js-joda`), `serve.py`
+  (correct MIME for `.wasm`/`.mjs`, no caching).
 - `shared/test@jvm/` — end-to-end protocol tests, no hardware needed.
 
 ## Running it
@@ -127,7 +129,7 @@ to within ~100 ppm. The tests pin that boundary (`separateClockRunsSlow`).
 ./kotlin run --module desktop     # transmitter (or ./kotlin.bat on Windows)
 ./kotlin test -p jvm              # protocol tests
 ./kotlin build                    # everything, incl. the Android APK
-cd web-app && ./build-web.sh --serve   # browser receiver at 127.0.0.1:8097
+cd web-app && ./build-web.sh --serve   # browser app at 127.0.0.1:8097
 ```
 
 Practical notes:

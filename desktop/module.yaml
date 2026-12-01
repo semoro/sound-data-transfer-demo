@@ -2,8 +2,8 @@ product: jvm/app
 
 dependencies:
   - ../shared
+  - ../ui
   - $compose.desktop.currentOs
-
 
 settings:
   compose: enabled

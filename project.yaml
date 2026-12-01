@@ -2,4 +2,5 @@ modules:
   - android-app
   - desktop
   - shared
+  - ui
   - web-app

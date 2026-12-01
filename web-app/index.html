@@ -2,167 +2,165 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Sound modem — data over sound, in WebAssembly</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Sound modem — data over sound</title>
   <style>
+    :root {
+      --bg: #f5f5f7;
+      --panel: #ffffff;
+      --ink: #222;
+      --muted: #666;
+      --line: #e0e0e0;
+      --accent: #2962ff;
+      --amber: #FFB300;
+      --blue: #2979FF;
+      --green: #43A047;
+    }
+    * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; }
     body {
       font-family: system-ui, -apple-system, sans-serif;
-      display: flex; flex-direction: column; height: 100vh; overflow: hidden;
+      color: var(--ink);
+      display: flex; flex-direction: column;
+      min-height: 100dvh;
+      background: var(--bg);
+      padding-bottom: env(safe-area-inset-bottom);
     }
-    #panel { flex: 1; overflow: hidden; }
-    #gate {
-      display: flex; align-items: center; gap: 12px;
+
+    /* ---- the gate bar: always visible, wraps on phones ------------------ */
+    header {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
       padding: 10px 12px;
-      background: #f5f5f7; border-bottom: 1px solid #e0e0e0;
-      font-size: 13px; color: #333;
+      background: var(--panel);
+      border-bottom: 1px solid var(--line);
     }
-    #gate .title { font-weight: 600; }
-    #gate button { padding: 6px 14px; font-size: 13px; cursor: pointer; }
-    #gate .status { color: #666; }
-    canvas { display: block; }
+    header .title { font-weight: 600; margin-right: 4px; }
+    header .status { color: var(--muted); font-size: 13px; flex: 1 1 100%; }
+
+    button {
+      font: inherit; cursor: pointer;
+      min-height: 44px; padding: 4px 14px;
+      border: 1px solid var(--line); border-radius: 8px;
+      background: var(--panel); color: var(--ink);
+    }
+    button:disabled { opacity: 0.45; cursor: default; }
+    button.primary {
+      background: var(--accent); border-color: var(--accent); color: #fff;
+    }
+
+    /* ---- main column: centered, but edge-to-edge on phones -------------- */
+    main {
+      flex: 1; width: 100%;
+      max-width: 760px; margin: 0 auto;
+      padding: 12px max(12px, env(safe-area-inset-left)) 24px;
+    }
+
+    .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+    .tabs .tab { flex: 1; max-width: 200px; }
+    .tabs .tab.active {
+      background: var(--ink); border-color: var(--ink); color: #fff;
+    }
+
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    .state { min-height: 1.4em; margin: 0 0 10px; font-size: 14px; }
+    .hint { color: var(--muted); font-size: 13px; }
+    .caption { color: var(--muted); font-size: 11px; margin: 6px 0 0; }
+    h2 {
+      font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em;
+      color: var(--muted); margin: 16px 0 4px;
+    }
+
+    /* ---- the histogram: flexes with the viewport ------------------------- */
+    .histogram {
+      display: flex; gap: 4px;
+      height: clamp(140px, 30vh, 220px);
+      padding-top: 8px;
+    }
+    .histogram .col { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    .histogram .bars {
+      flex: 1; display: flex; align-items: flex-end;
+      border-bottom: 1px solid var(--line);
+    }
+    .histogram .bar {
+      width: 100%; height: 0%;
+      border-radius: 4px 4px 0 0;
+      transition: height 90ms linear;
+      min-height: 1px;
+    }
+    .histogram .label {
+      text-align: center; line-height: 1.15;
+      font-size: clamp(8px, 1.9vw, 10px);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .histogram .label.role { font-weight: 700; padding-top: 2px; }
+    .histogram .label.freq { color: var(--muted); font-family: ui-monospace, monospace; }
+
+    /* ---- receive log ------------------------------------------------------- */
+    ul#received-list {
+      list-style: none; margin: 0; padding: 0;
+      max-height: 30vh; overflow-y: auto;
+      font-family: ui-monospace, monospace; font-size: 12px;
+    }
+    ul#received-list li {
+      padding: 6px 8px; border-bottom: 1px solid var(--line);
+    }
+
+    /* ---- send row: side by side on desktop, stacked on phones ------------ */
+    .send-row { display: flex; gap: 8px; margin: 10px 0; }
+    .send-row input {
+      flex: 1; font: inherit; font-size: 16px; /* 16px stops iOS zoom-on-focus */
+      min-height: 44px; padding: 4px 12px;
+      border: 1px solid var(--line); border-radius: 8px;
+      min-width: 0;
+    }
+    @media (max-width: 560px) {
+      .send-row { flex-direction: column; }
+      .send-row input { width: 100%; }
+      .tabs .tab { max-width: none; }
+      header .status { flex-basis: auto; }
+    }
   </style>
-  <!-- Compose pulls a JS dependency (@js-joda/core via kotlinx-datetime);
-       it's vendored locally so the demo works offline. -->
-  <script type="importmap">
-    { "imports": { "@js-joda/core": "./vendor/js-joda.esm.js" } }
-  </script>
 </head>
 <body>
-<div id="gate">
-  <span class="title">Sound modem · WebAssembly</span>
-  <button id="mic-btn" disabled>Enable microphone</button>
+<header>
+  <span class="title">Sound modem</span>
+  <button id="mic-btn" class="primary">Enable microphone</button>
   <button id="rec-btn" disabled>record</button>
   <button id="save-btn" disabled>save .wav</button>
-  <span class="status" id="mic-status"></span>
-</div>
-<div id="panel"></div>
+  <span class="status" id="mic-status">the Receive tab needs the microphone — browsers require a click first</span>
+</header>
 
-<script type="module">
-const button = document.getElementById('mic-btn');
-const status = document.getElementById('mic-status');
+<main>
+  <nav class="tabs">
+    <button id="tab-receive" class="tab active">Receive</button>
+    <button id="tab-send" class="tab">Send</button>
+  </nav>
 
-// web-app.mjs instantiates the wasm, runs the Kotlin main (the Compose UI
-// below), and re-exports the bridge: the Receive tab gets the decoder feed,
-// the Send tab's frame is pumped out from here.
-const app = await import('./web-app.mjs');
-button.disabled = false;
-status.textContent = 'the Receive tab needs the microphone — browsers require a click first';
+  <section id="receive-panel" class="panel active">
+    <p class="state" id="rx-state">own clock running — waiting for the ticking clock channel…</p>
+    <div id="rx-histogram" class="histogram"></div>
+    <p class="caption" id="rx-caption"></p>
+    <p class="caption" id="rx-counters">frames ok: 0 · bad: 0</p>
+    <h2>received</h2>
+    <ul id="received-list"></ul>
+  </section>
 
-const recBtn = document.getElementById('rec-btn');
-const saveBtn = document.getElementById('save-btn');
-let recording = false;
-const recChunks = [];
-// record what the mic hears, so a failing transfer can be analyzed offline
-// in the desktop tools
-recBtn.onclick = () => {
-  recording = !recording;
-  recBtn.textContent = recording ? 'stop' : 'record';
-  if (!recording && recChunks.length) saveBtn.disabled = false;
-};
-saveBtn.onclick = () => {
-  if (!recChunks.length) return;
-  const rate = audioCtx.sampleRate;
-  const len = recChunks.reduce((a, c) => a + c.length, 0);
-  const buf = new ArrayBuffer(44 + len * 2);
-  const v = new DataView(buf);
-  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
-  str(0, 'RIFF'); v.setUint32(4, 36 + len * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
-  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
-  v.setUint16(32, 2, true); v.setUint16(34, 16, true);
-  str(36, 'data'); v.setUint32(40, len * 2, true);
-  let off = 44;
-  for (const c of recChunks) for (let i = 0; i < c.length; i++) {
-    const s = Math.max(-1, Math.min(1, c[i]));
-    v.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7FFF, true); off += 2;
-  }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
-  a.download = 'mic-recording.wav';
-  a.click();
-};
+  <section id="send-panel" class="panel">
+    <p class="hint">
+      Pack a message into distinct off-harmonic carriers and play it on the speaker.
+      The receiver can be another device — or this page, on the Receive tab.
+    </p>
+    <div class="send-row">
+      <input id="message" type="text" value="Hello L7!" maxlength="255" placeholder="message to send">
+      <button id="send-btn" class="primary">Send to speaker</button>
+    </div>
+    <div id="tx-histogram" class="histogram"></div>
+    <p class="caption" id="tx-caption"></p>
+  </section>
+</main>
 
-// one audio graph for both directions: the Send tab plays through it and,
-// with the microphone enabled, the Receive tab can hear the same tab.
-let audioCtx = null;
-const ac = () => audioCtx ??= new AudioContext();
-
-button.onclick = async () => {
-  button.disabled = true;
-  try {
-    // the browser's own processing (echo cancel, AGC) would smear the
-    // harmonics — turn all of it off.
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-    });
-    const ctx = ac();
-    if (ctx.state === 'suspended') await ctx.resume();
-    app.startReceiver(ctx.sampleRate);
-
-    const source = ctx.createMediaStreamSource(stream);
-    // ScriptProcessorNode is deprecated but exactly right here: it hands us
-    // every sample exactly once, on the main thread.
-    const processor = ctx.createScriptProcessor(4096, 1, 1);
-    processor.onaudioprocess = (e) => {
-      const data = e.inputBuffer.getChannelData(0);
-      for (let i = 0; i < data.length; i++) app.feedSample(data[i]);
-      if (recording && recChunks.reduce((a, c) => a + c.length, 0) < 30 * ctx.sampleRate) {
-        recChunks.push(new Float32Array(data));
-      }
-    };
-    source.connect(processor);
-    // a ScriptProcessor only runs while connected to a destination — sink it
-    // into a muted gain node so the mic is never played back.
-    const sink = ctx.createGain();
-    sink.gain.value = 0;
-    processor.connect(sink);
-    sink.connect(ctx.destination);
-
-    status.textContent = 'listening — receiver clock: ' + ctx.sampleRate + ' Hz';
-    recBtn.disabled = false;
-  } catch (err) {
-    status.textContent = 'microphone failed: ' + err;
-    button.disabled = false;
-  }
-};
-
-// The send pump: the Compose Send tab synthesizes a frame inside the wasm;
-// this loop notices, pulls the waveform out sample by sample, and plays it.
-// Pulling beats pushing here — JS-to-wasm calls with primitives are the one
-// bridge shape that needs no interop machinery.
-let busy = false;
-async function pump() {
-  requestAnimationFrame(pump);
-  if (busy) return;
-  const n = app.pendingFrame();
-  if (!n) return;
-  busy = true;
-  try {
-    const ctx = ac();
-    if (ctx.state === 'suspended') await ctx.resume();
-    const raw = new Float32Array(n);
-    for (let i = 0; i < n; i++) raw[i] = app.sampleAt(i);
-    const buffer = ctx.createBuffer(1, n, 44100); // Web Audio resamples to ctx.rate
-    buffer.copyToChannel(raw, 0);
-    const node = ctx.createBufferSource();
-    node.buffer = buffer;
-    node.connect(ctx.destination);
-    node.start();
-    // report playback position so the histogram follows each symbol on air
-    const t0 = ctx.currentTime;
-    const step = () => {
-      const i = Math.round((ctx.currentTime - t0) * 44100);
-      if (i >= n) { app.playbackEnded(); busy = false; return; }
-      app.setPlaybackProgress(i);
-      requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
-  } catch (err) {
-    app.playbackEnded();
-    busy = false;
-  }
-}
-requestAnimationFrame(pump);
-</script>
+<script type="module" src="./app.js"></script>
 </body>
 </html>

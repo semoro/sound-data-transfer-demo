@@ -1,12 +1,3 @@
 product:
   type: kmp/lib
   platforms: [jvm, android, wasmJs]
-
-dependencies:
-  - $compose.foundation: exported
-  - $compose.material3: exported
-  - $compose.runtime: exported
-
-settings:
-  compose:
-    enabled: true

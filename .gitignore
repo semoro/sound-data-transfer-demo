@@ -1,3 +1,4 @@
 build/
 web-app/dist/
+web-app/ts-out/
 node_modules/

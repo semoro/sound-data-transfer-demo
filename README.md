@@ -20,8 +20,9 @@ JVM, Android, and WebAssembly.
 |---|---|
 | `desktop` | transmitter: packs a message into carriers, plays it, shows the packing live as a histogram. *Listen on mic* makes it a receiver, and the *Analyze* tab decodes any WAV recording with the real decoder, plots the carrier timeline, and names the usual failures (clipping, response tilt, ghosts, tick jitter) |
 | `android-app` | receiver on the phone: live histogram, receiver state machine, decoded frames |
-| `web-app` | the whole demo in a browser tab, as WebAssembly: a **Send** tab (pack + play, with the live packing histogram) and a **Receive** tab (the same shared decoder, fed by the page's microphone capture) — [live on GitHub Pages](https://semoro.github.io/sound-data-transfer-demo/) |
-| `shared` | the whole protocol: off-harmonic carrier layout, framing, checksum, synthesis, Goertzel filtering, the separate-clock decoder, and the UI panel shared by all receivers |
+| `web-app` | the demo as a **TypeScript + HTML** page (mobile-adaptive layout) over the Kotlin/Wasm protocol module — Send and Receive tabs, ~165 KB total, no UI framework, no skiko — [live on GitHub Pages](https://semoro.github.io/sound-data-transfer-demo/) |
+| `shared` | the whole protocol: off-harmonic carrier layout, framing, checksum, synthesis, Goertzel filtering, the tick-synced decoder |
+| `ui` | the Compose histogram + receiver panel shared by the desktop and Android apps |
 
 ## The packing: one carrier, one role
 
@@ -125,10 +126,11 @@ away without it because phones and laptops agree on the second to within
   `Wav.kt` + `Analyzer.kt` (WAV I/O and the recording analysis tools:
   timeline, per-carrier levels, tick quality, auto-diagnosis).
 - `android-app/src/` — receiver UI, `AudioRecord` loop.
-- `web-app/` — the demo as WebAssembly, with Send and Receive tabs:
-  `index.html` (mic capture, Web Audio playback, the JS↔wasm sample pump),
-  `build-web.sh` (assembles `dist/`: the wasm, its loaders, the skiko
-  renderer from the local toolchain cache, vendored `@js-joda`),
+- `web-app/` — TypeScript + HTML over the wasm protocol module:
+  `src/app.ts` (tabs, histogram, mic capture, Web Audio playback, WAV
+  recording), `index.html` (the mobile-adaptive layout), `web-app/src/main.kt`
+  (the `@JsExport` bridge: nothing but the protocol), `build-web.sh`
+  (assembles `dist/`: wasm + loaders + compiled TS — ~165 KB total),
   `serve.py` (correct MIME for `.wasm`/`.mjs`, no caching).
 - `shared/test@jvm/` — end-to-end protocol tests.
 

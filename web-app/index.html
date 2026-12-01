@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>L7 sound modem — receiver (wasm)</title>
+  <title>Sound modem — data over harmonics, in WebAssembly</title>
   <style>
     html, body { margin: 0; height: 100%; }
     body {
@@ -29,7 +29,7 @@
 </head>
 <body>
 <div id="gate">
-  <span class="title">L7 · sound modem, receiver as WebAssembly</span>
+  <span class="title">Sound modem · WebAssembly</span>
   <button id="mic-btn" disabled>loading the wasm module…</button>
   <span class="status" id="mic-status"></span>
 </div>
@@ -40,11 +40,17 @@ const button = document.getElementById('mic-btn');
 const status = document.getElementById('mic-status');
 
 // web-app.mjs instantiates the wasm, runs the Kotlin main (the Compose UI
-// below), and re-exports the decoder bridge.
+// below), and re-exports the bridge: the Receive tab gets the decoder feed,
+// the Send tab's frame is pumped out from here.
 const app = await import('./web-app.mjs');
 button.disabled = false;
 button.textContent = 'Enable microphone';
-status.textContent = 'browsers require a click before granting microphone access';
+status.textContent = 'the Receive tab needs the microphone — browsers require a click first';
+
+// one audio graph for both directions: the Send tab plays through it and,
+// with the microphone enabled, the Receive tab can hear the same tab.
+let audioCtx = null;
+const ac = () => audioCtx ??= new AudioContext();
 
 button.onclick = async () => {
   button.disabled = true;
@@ -54,7 +60,7 @@ button.onclick = async () => {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
     });
-    const ctx = new AudioContext();
+    const ctx = ac();
     if (ctx.state === 'suspended') await ctx.resume();
     app.startReceiver(ctx.sampleRate);
 
@@ -80,6 +86,44 @@ button.onclick = async () => {
     button.disabled = false;
   }
 };
+
+// The send pump: the Compose Send tab synthesizes a frame inside the wasm;
+// this loop notices, pulls the waveform out sample by sample, and plays it.
+// Pulling beats pushing here — JS-to-wasm calls with primitives are the one
+// bridge shape that needs no interop machinery.
+let busy = false;
+async function pump() {
+  requestAnimationFrame(pump);
+  if (busy) return;
+  const n = app.pendingFrame();
+  if (!n) return;
+  busy = true;
+  try {
+    const ctx = ac();
+    if (ctx.state === 'suspended') await ctx.resume();
+    const raw = new Float32Array(n);
+    for (let i = 0; i < n; i++) raw[i] = app.sampleAt(i);
+    const buffer = ctx.createBuffer(1, n, 44100); // Web Audio resamples to ctx.rate
+    buffer.copyToChannel(raw, 0);
+    const node = ctx.createBufferSource();
+    node.buffer = buffer;
+    node.connect(ctx.destination);
+    node.start();
+    // report playback position so the histogram follows each symbol on air
+    const t0 = ctx.currentTime;
+    const step = () => {
+      const i = Math.round((ctx.currentTime - t0) * 44100);
+      if (i >= n) { app.playbackEnded(); busy = false; return; }
+      app.setPlaybackProgress(i);
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  } catch (err) {
+    app.playbackEnded();
+    busy = false;
+  }
+}
+requestAnimationFrame(pump);
 </script>
 </body>
 </html>

@@ -21,7 +21,7 @@ JVM, Android, and WebAssembly.
 |---|---|
 | `desktop` | transmitter: packs a message into harmonics, plays it, shows the packing live as a histogram. *Listen on mic* also makes it a receiver, so the loop closes on one machine |
 | `android-app` | receiver on the phone: live histogram, receiver state machine, decoded frames |
-| `web-app` | receiver in the browser: the same decoder compiled to WebAssembly ([live on GitHub Pages](https://semoro.github.io/sound-data-transfer-demo/)) |
+| `web-app` | the whole demo in a browser tab, as WebAssembly: a **Send** tab (pack + play, with the live packing histogram) and a **Receive** tab (the same shared decoder, fed by the page's microphone capture) — [live on GitHub Pages](https://semoro.github.io/sound-data-transfer-demo/) |
 | `shared` | the whole protocol: harmonic layout, framing, checksum, synthesis, Goertzel filtering, the separate-clock decoder, and the UI panel shared by all receivers |
 
 ## The packing: one harmonic, one role
@@ -98,11 +98,13 @@ cd web-app && ./build-web.sh --serve    # browser receiver at 127.0.0.1:8097
 Or just open the deployed copy:
 <https://semoro.github.io/sound-data-transfer-demo/>
 
-- **Browser receiver**: needs a browser with Wasm GC (Chrome 130+,
-  Safari 18.2+, Firefox 134+). Click *Enable microphone* — `getUserMedia`
-  demands a user gesture. The page's JS only captures samples and feeds them
-  across the JS→wasm boundary one by one, via the `@JsExport`ed
-  `startReceiver` / `feedSample`.
+- **Browser app**: needs a browser with Wasm GC (Chrome 130+,
+  Safari 18.2+, Firefox 134+). The **Receive** tab needs the microphone —
+  click *Enable microphone* (`getUserMedia` demands a user gesture). The
+  **Send** tab plays the frame through Web Audio; with the mic enabled, the
+  same tab can hear itself, closing the loop inside one browser window. The
+  page's JS is only plumbing: every JS↔wasm crossing is an exported function
+  with primitive parameters — samples go in and out one `Double` at a time.
 - **Desktop transmitter**: type a message, press *Send to speaker*. Moderate
   volume — a clipping speaker distorts the carriers into each other (the
   harmonics are related, so nonlinearity leaks bit 3 into bit 6, visible in
@@ -120,7 +122,8 @@ Or just open the deployed copy:
   (the live histogram and receiver UI, shared).
 - `desktop/src/` — transmitter UI, `Speaker.kt`/`Mic.kt` (JVM audio).
 - `android-app/src/` — receiver UI, `AudioRecord` loop.
-- `web-app/` — receiver as WebAssembly: `index.html` (mic capture),
+- `web-app/` — the demo as WebAssembly, with Send and Receive tabs:
+  `index.html` (mic capture, Web Audio playback, the JS↔wasm sample pump),
   `build-web.sh` (assembles `dist/`: the wasm, its loaders, the skiko
   renderer from the local toolchain cache, vendored `@js-joda`),
   `serve.py` (correct MIME for `.wasm`/`.mjs`, no caching).

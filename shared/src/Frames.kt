@@ -27,12 +27,20 @@ object Frames {
     const val TAIL_SYMBOLS = 1
     const val MAX_PAYLOAD = 255
 
-    /** Carrier mask carrying the 8 data bits of `byte` (no clock). */
+    /**
+     * Carrier mask carrying the 8 data bits of `byte` (no clock).
+     *
+     * Bit 0 lands on the *lowest* data carrier, bit 7 on the highest:
+     * real channels arrive weaker toward the top of the band, and in text
+     * bit 0 is by far the most frequently set — so the strongest carrier
+     * carries the busiest bit, and the nearly-unused bit 7 (always 0 in
+     * ASCII) rides the weakest carrier.
+     */
     fun byteToMask(byte: Int): Int {
         var mask = 0
         for (i in 0..7) {
             val bit = byte ushr (7 - i) and 1
-            if (bit == 1) mask = mask or (1 shl (Carriers.DATA_KS.first + i - 1))
+            if (bit == 1) mask = mask or (1 shl (Carriers.DATA_KS.last - i - 1))
         }
         return mask
     }
@@ -41,7 +49,7 @@ object Frames {
     fun maskToByte(mask: Int): Int {
         var byte = 0
         for (i in 0..7) {
-            val bit = mask ushr (Carriers.DATA_KS.first + i - 1) and 1
+            val bit = mask ushr (Carriers.DATA_KS.last - i - 1) and 1
             byte = byte or (bit shl (7 - i))
         }
         return byte

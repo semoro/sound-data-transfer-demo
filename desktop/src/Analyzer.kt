@@ -133,13 +133,18 @@ object Analyzer {
         for (fr in frames) {
             lines += if (fr.checksumOk) "  OK: \"${fr.text}\"" else "  CORRUPT: checksum mismatch (${fr.bytes.size} bytes)"
         }
+        if (frames.any { !it.checksumOk }) {
+            lines += "DIAGNOSIS: PARTIAL CORRUPTION — symbols arrived but bits were marginal. " +
+                "Check: macOS mic mode (Voice Isolation warps the spectrum — use Standard), " +
+                "system volume (this capture peaked at ${"%.2f".fmt(peak)}), and distance."
+        }
         return lines.joinToString("\n")
     }
 
     private fun tickQuality(ticks: List<Long>, winLen: Int): String {
         if (ticks.size < 3) return " — too few to judge"
         val intervals = ticks.zipWithNext { a, b -> (b - a).toDouble() / winLen }
-            .filter { it < 2.0 } // gaps between frames are silence, not jitter
+            .filter { it in 0.5..2.0 } // sub-half-symbol flips are rejected doubles; >2 = silence gaps
         val sorted = intervals.sorted()
         val med = sorted[sorted.size / 2]
         val worst = maxOf(

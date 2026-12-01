@@ -33,9 +33,9 @@ import kotlin.math.PI
  * 1    1417 Hz     clock A — first half of every symbol
  * 2    1500 Hz     clock B — second half of every symbol
  * 3    1675 Hz     start — on for exactly one symbol: "a frame begins here"
- * 4    1783 Hz     data bit 7 ┐
- * ...                           │ one byte per symbol, one bit per carrier,
- * 11   2792 Hz     data bit 0 ┘ on = 1, off = 0
+ * 4    1783 Hz     data bit 0 ┐ bit 0 rides the strongest carrier, bit 7
+ * ...                           │ the weakest: in text bit 0 is set most and
+ * 11   2792 Hz     data bit 7 ┘ bit 7 never (ASCII) — one byte per symbol
  * ```
  *
  * The band is deliberately low (1.4-2.8 kHz): real recordings of laptop
@@ -71,7 +71,7 @@ object Carriers {
     fun label(k: Int): String = when (k) {
         CLOCK_A_K, CLOCK_B_K -> "clk"
         START_K -> "start"
-        else -> "b" + (COUNT - k)
+        else -> "b" + (k - DATA_KS.first) // bit 0 on the lowest data carrier
     }
 
     /** Frequency label shown under the histogram bar for carrier `k`. */

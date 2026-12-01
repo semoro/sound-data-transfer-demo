@@ -56,7 +56,7 @@ spectrum is the protocol**:
 | 1 | 1417 Hz | clock A | first half of every symbol |
 | 2 | 1500 Hz | clock B | second half of every symbol |
 | 3 | 1675 Hz | start | one symbol: "frame begins here" (like a UART start bit) |
-| 4–11 | 1783–2792 Hz | data b7…b0 | one byte per symbol, on = 1, off = 0 |
+| 4–11 | 1783–2792 Hz | data b0…b7 | one byte per symbol, on = 1, off = 0; bit 0 rides the strongest carrier, bit 7 (always 0 in ASCII) the weakest |
 
 The band is deliberately low: real recordings of laptop speakers show
 high carriers arriving several times weaker than low ones (speaker + mic

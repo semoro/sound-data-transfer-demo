@@ -30,13 +30,19 @@ import kotlin.math.PI
  *
  * ```
  * k    frequency   role
- * 1    1500 Hz     clock A — first half of every symbol
- * 2    1867 Hz     clock B — second half of every symbol
- * 3    2133 Hz     start — on for exactly one symbol: "a frame begins here"
- * 4    2383 Hz     data bit 7 ┐
+ * 1    1417 Hz     clock A — first half of every symbol
+ * 2    1500 Hz     clock B — second half of every symbol
+ * 3    1675 Hz     start — on for exactly one symbol: "a frame begins here"
+ * 4    1783 Hz     data bit 7 ┐
  * ...                           │ one byte per symbol, one bit per carrier,
- * 11   4592 Hz     data bit 0 ┘ on = 1, off = 0
+ * 11   2792 Hz     data bit 0 ┘ on = 1, off = 0
  * ```
+ *
+ * The band is deliberately low (1.4-2.8 kHz): real recordings of laptop
+ * speakers show the high carriers arriving several times weaker than the
+ * low ones (speaker + mic response tilt), which starves the decision
+ * margins. Down here the channel is flat enough for the relative
+ * thresholds to breathe.
  *
  * [Sidon set]: https://en.wikipedia.org/wiki/Sidon_sequence
  */
@@ -53,7 +59,7 @@ object Carriers {
     const val COUNT = 11           // k = 1 .. 11
 
     /** Sidon-set bins, index k-1 (clock A, clock B, start, then data b7..b0). */
-    val BINS = intArrayOf(180, 224, 256, 286, 314, 377, 412, 441, 478, 509, 551)
+    val BINS = intArrayOf(170, 180, 201, 214, 234, 262, 279, 294, 308, 319, 335)
 
     const val CARRIER_AMPLITUDE = 0.07   // per-carrier peak, [-1..1] scale
     const val RAMP_SECONDS = 0.004       // cosine edge per symbol, against clicks

@@ -30,10 +30,15 @@ spectrum is the protocol**:
 
 | k | frequency | role | on when |
 |---|-----------|------|---------|
-| 1 | 1500 Hz | clock A | first half of every symbol |
-| 2 | 1867 Hz | clock B | second half of every symbol |
-| 3 | 2133 Hz | start | one symbol: "frame begins here" (like a UART start bit) |
-| 4–11 | 2383–4592 Hz | data b7…b0 | one byte per symbol, on = 1, off = 0 |
+| 1 | 1417 Hz | clock A | first half of every symbol |
+| 2 | 1500 Hz | clock B | second half of every symbol |
+| 3 | 1675 Hz | start | one symbol: "frame begins here" (like a UART start bit) |
+| 4–11 | 1783–2792 Hz | data b7…b0 | one byte per symbol, on = 1, off = 0 |
+
+The band is deliberately low: real recordings of laptop speakers show
+high carriers arriving several times weaker than low ones (speaker + mic
+response tilt), which starves the decision margins. In 1.4–2.8 kHz the
+channel is flat enough for the relative thresholds to breathe.
 
 Two rules place the carriers, and both come from the same number: the symbol
 T = 120 ms.

@@ -93,6 +93,8 @@ object Analyzer {
             "peak ${"%.2f".fmt(peak)}, rms ${"%.3f".fmt(rms)}"
         if (peak > 0.99) lines += "DIAGNOSIS: CLIPPING — the recording hits full scale; " +
             "lower the volume and try again"
+        if (peak in 0.0..0.3) lines += "DIAGNOSIS: QUIET CAPTURE (peak ${"%.2f".fmt(peak)}) — " +
+            "raise the volume or move the mic closer; every decision margin narrows with it"
         lines += "ticks: ${ticks.size}" + tickQuality(ticks, winLen)
 
         // per-carrier on/off levels: split hop magnitudes per carrier into
@@ -137,6 +139,7 @@ object Analyzer {
     private fun tickQuality(ticks: List<Long>, winLen: Int): String {
         if (ticks.size < 3) return " — too few to judge"
         val intervals = ticks.zipWithNext { a, b -> (b - a).toDouble() / winLen }
+            .filter { it < 2.0 } // gaps between frames are silence, not jitter
         val sorted = intervals.sorted()
         val med = sorted[sorted.size / 2]
         val worst = maxOf(

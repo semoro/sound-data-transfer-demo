@@ -1,0 +1,52 @@
+name: Deploy the wasm receiver to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # the ./kotlin wrapper provisions its own toolchain + JRE into this
+      # cache on first use; keep it warm between runs
+      - name: Cache the Kotlin toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/JetBrains/Kotlin
+          key: kotlin-cli-${{ runner.os }}-${{ hashFiles('kotlin') }}
+          restore-keys: kotlin-cli-${{ runner.os }}-
+
+      - name: Build the wasm module
+        run: ./kotlin build --module web-app
+
+      - name: Assemble the servable dist
+        run: web-app/build-web.sh
+
+      - name: Configure Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload the artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: web-app/dist
+
+      - name: Deploy
+        id: deploy
+        uses: actions/deploy-pages@v4

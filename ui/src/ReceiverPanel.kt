@@ -36,7 +36,7 @@ fun ReceiverPanel(
             when (state) {
                 SoundDecoder.State.SEARCHING -> "own clock running — waiting for the ticking clock channel..."
                 SoundDecoder.State.SYNCING -> "clock ticks heard — waiting for the start symbol..."
-                SoundDecoder.State.RECEIVING -> "frame locked — every symbol re-aligned by its tick"
+                SoundDecoder.State.RECEIVING -> "frame locked — every slot re-aligned by its tick, loudest tone wins"
             },
             style = MaterialTheme.typography.bodyMedium,
         )

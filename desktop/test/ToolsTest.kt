@@ -31,6 +31,6 @@ class ToolsTest {
         assertEquals(1, result.frames.size)
         assertEquals("reference", result.frames[0].text)
         assertTrue(result.ticks.size >= 4, "expected the ticking clock to be visible, got ${result.ticks.size} ticks")
-        assertTrue(result.events.any { it.contains("start symbol found") })
+        assertTrue(result.events.any { it.contains("start slot found") })
     }
 }

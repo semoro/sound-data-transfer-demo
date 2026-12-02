@@ -33,16 +33,20 @@ interface FrameEvent {
 import * as wasm from "./web-app.mjs";
 const app = wasm as unknown as WasmBridge;
 
-// must match Carriers.BINS / Carriers.freqLabel in the shared Kotlin module
-const FREQS = [1417, 1500, 1675, 1783, 1950, 2183, 2325, 2450, 2567, 2658, 2792];
-const ROLES = ["clk", "clk", "start", "b0", "b1", "b2", "b3", "b4", "b5", "b6", "b7"];
+// must match Carriers.BINS / Carriers.label in the shared Kotlin module
+const FREQS = [1433, 1683, 1867, 1917, 1967, 2033, 2083, 2117, 2175, 2225,
+  2325, 2392, 2450, 2492, 2542, 2583, 2650, 2708, 2775];
+const ROLES = ["clk", "clk", "start",
+  "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"];
 const COLORS = ["#FFB300", "#FFB300", "#2979FF",
-  "#43A047", "#43A047", "#43A047", "#43A047", "#43A047", "#43A047", "#43A047", "#43A047"];
-const CAPTION = "11 off-harmonic carriers, integer bins of 8⅓ Hz · ticking clock ×2 · start · b0..b7 · 1 byte / 120 ms";
+  "#43A047", "#43A047", "#43A047", "#43A047", "#43A047", "#43A047", "#43A047",
+  "#43A047", "#43A047", "#43A047", "#43A047", "#43A047", "#43A047", "#43A047",
+  "#43A047", "#43A047"];
+const CAPTION = "16-tone FSK, the tone is the nibble · ticking clock ×2 · start · 1 nibble / 120 ms · ~4 bytes/s";
 const STATE_TEXT = [
   "own clock running — waiting for the ticking clock channel…",
   "clock ticks heard — waiting for the start symbol…",
-  "frame locked — every symbol re-aligned by its tick",
+  "frame locked — every slot re-aligned by its tick, loudest tone wins",
 ];
 
 const SEND_RATE = 44100;

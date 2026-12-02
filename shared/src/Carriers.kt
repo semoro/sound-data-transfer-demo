@@ -3,75 +3,70 @@ package modem
 import kotlin.math.PI
 
 /**
- * The idea: every carrier sits on an integer multiple of the *symbol rate*
- * (a "bin": f = m/T), so each one completes whole cycles inside a symbol —
- * that is what keeps carriers mutually orthogonal over any one-symbol
- * window, with no shared clock.
+ * The idea: 16-FSK. A *serial* alphabet of sixteen tones; each 120 ms slot
+ * sounds exactly one of them — **the tone is the nibble** (the histogram bar
+ * that lights up literally shows the 4-bit value being sent). Decisions are
+ * argmax over the alphabet, not energy-vs-threshold: the receiver compares
+ * the tones with *each other*, so noise, tilt and volume move all bars
+ * together and the comparison survives them. Classic modem reasoning —
+ * M-FSK trades speed for the sturdiest decision there is.
  *
- * The clock channel *ticks*. Two carriers alternate every half-symbol:
- * carrier 1 during the first half, carrier 2 during the second — a
- * Manchester-style pilot with a guaranteed transition at every symbol
- * boundary. The receiver re-derives the symbol boundary from each tick, so
- * alignment never drifts and even survives dropped audio mid-frame. Both
- * clock bins are even, so each clock tone starts and ends its half at a
- * phase-zero crossing: the switch itself is click-free.
+ * The clock channel still ticks: two carriers alternate every half-slot
+ * (Manchester-style), a guaranteed transition at every slot boundary, and
+ * the receiver re-derives alignment from each tick. Both clock bins are
+ * even, so each clock tone starts and ends its half at a phase-zero
+ * crossing — the switch is click-free.
  *
- * The carriers are deliberately **not harmonics of each other**. Real audio
- * paths are not linear — laptop speaker DSP, mic preamps — and a nonlinear
- * channel multiplies tones together. On a harmonic ladder (500, 1000,
- * 1500 …) every pairwise sum and difference is another rung: the carriers
- * feed each other's ghosts, and the ghosts land *on* data bits. So these
- * bins form a [Sidon set] (all pairwise sums distinct, no three in
- * arithmetic progression): no low-order intermod product — m_i+m_j,
- * m_i−m_j, 2m_i, 2m_i−m_j, m_i+m_j−m_k, 3m_i — ever lands on a carrier.
- * Products that land *between* carriers don't matter: the receiver only
- * measures the bins the protocol lives on, and a tone one bin away reads
- * as zero.
+ * Because only 2–3 tones ever sound at once (one clock + one data/start),
+ * each can be loud: data tones at 0.35, clock at 0.20 — ~13 dB more energy
+ * per decision than the old parallel scheme could afford. Intermodulation
+ * only needs to be checked for clock×data pairs (the checker for this set
+ * verifies a±b, 2a, 3a, 2a−b, 3a−b … stay off every bin), not the full Sidon
+ * machinery the parallel version needed.
+ *
+ * Every carrier is an integer bin of the slot rate (f = m/T), so each
+ * completes whole cycles per slot: mutual orthogonality over any one-slot
+ * window without a shared clock, and slots concatenate phase-continuously.
  *
  * ```
- * k    frequency   role
- * 1    1417 Hz     clock A — first half of every symbol
- * 2    1500 Hz     clock B — second half of every symbol
- * 3    1675 Hz     start — on for exactly one symbol: "a frame begins here"
- * 4    1783 Hz     data bit 0 ┐ bit 0 rides the strongest carrier, bit 7
- * ...                           │ the weakest: in text bit 0 is set most and
- * 11   2792 Hz     data bit 7 ┘ bit 7 never (ASCII) — one byte per symbol
+ * k        frequency    role
+ * 1        1433 Hz      clock A — first half of every slot
+ * 2        1683 Hz      clock B — second half of every slot
+ * 3        1867 Hz      start — one whole slot: "a frame begins here"
+ * 4..19    1917..2775   FSK alphabet, tone index = nibble value 0..15
  * ```
- *
- * The band is deliberately low (1.4-2.8 kHz): real recordings of laptop
- * speakers show the high carriers arriving several times weaker than the
- * low ones (speaker + mic response tilt), which starves the decision
- * margins. Down here the channel is flat enough for the relative
- * thresholds to breathe.
- *
- * [Sidon set]: https://en.wikipedia.org/wiki/Sidon_sequence
  */
 object Carriers {
-    const val SYMBOL_SECONDS = 0.12
+    const val SLOT_SECONDS = 0.12
 
-    /** One bin is 1/T wide — the symbol rate in Hz, and the grid that keeps carriers orthogonal. */
-    val BIN_HZ = 1.0 / SYMBOL_SECONDS
+    /** One bin is 1/T wide — the slot rate in Hz, and the grid that keeps carriers orthogonal. */
+    val BIN_HZ = 1.0 / SLOT_SECONDS
 
     const val CLOCK_A_K = 1
     const val CLOCK_B_K = 2
     const val START_K = 3
-    val DATA_KS = 4..11           // bit 7 .. bit 0
-    const val COUNT = 11           // k = 1 .. 11
+    val DATA_KS = 4..19           // FSK alphabet, tone index = k - 4 = nibble 0..15
+    const val COUNT = 19           // k = 1 .. 19
 
-    /** Sidon-set bins, index k-1 (clock A, clock B, start, then data b7..b0). */
-    val BINS = intArrayOf(170, 180, 201, 214, 234, 262, 279, 294, 308, 319, 335)
+    /** Bins, index k-1: clock A, clock B, start, then the 16 FSK tones. */
+    val BINS = intArrayOf(
+        172, 202, 224,
+        230, 236, 244, 250, 254, 261, 267, 279, 287, 294, 299, 305, 310, 318, 325, 333,
+    )
 
-    const val CARRIER_AMPLITUDE = 0.07   // per-carrier peak, [-1..1] scale
-    const val RAMP_SECONDS = 0.004       // cosine edge per symbol, against clicks
+    /** Data/start tones — only 2-3 sound at once, so they can be loud. */
+    const val DATA_AMPLITUDE = 0.35
+    const val CLOCK_AMPLITUDE = 0.20
+    const val RAMP_SECONDS = 0.004    // cosine edge per slot, against clicks
 
     fun freq(k: Int): Double = BINS[k - 1] * BIN_HZ
     fun angularFreq(k: Int, sampleRate: Int): Double = 2.0 * PI * freq(k) / sampleRate
 
-    /** Role label shown under the histogram bar for carrier `k`. */
+    /** Role label shown under the histogram bar for carrier `k` — the nibble value for data tones. */
     fun label(k: Int): String = when (k) {
         CLOCK_A_K, CLOCK_B_K -> "clk"
         START_K -> "start"
-        else -> "b" + (k - DATA_KS.first) // bit 0 on the lowest data carrier
+        else -> ((k - DATA_KS.first).toString(16)).uppercase()
     }
 
     /** Frequency label shown under the histogram bar for carrier `k`. */

@@ -92,11 +92,11 @@ fun snapshot(): String {
 
 private var pendingSamples: DoubleArray? = null
 private var pendingSymbolMags: Array<DoubleArray>? = null
-private var pendingSymbolLen = Signal.symbolLength(SEND_SAMPLE_RATE)
+private var pendingSlotLen = Signal.slotLength(SEND_SAMPLE_RATE)
 private var lastShownSymbol = -1
 private val txMagnitudes = DoubleArray(Carriers.COUNT)
 
-/** Pack `message` into carriers; returns the waveform length in samples. */
+/** Pack `message` into FSK slots; returns the waveform length in samples. */
 @OptIn(kotlin.js.ExperimentalJsExport::class)
 @JsExport
 fun sendFrame(message: String): Int {
@@ -107,7 +107,7 @@ fun sendFrame(message: String): Int {
         DoubleArray(Carriers.COUNT).also { m ->
             for (k in 1..Carriers.COUNT) {
                 m[k - 1] = Goertzel.magnitude(
-                    samples, i * pendingSymbolLen, pendingSymbolLen,
+                    samples, i * pendingSlotLen, pendingSlotLen,
                     Carriers.freq(k), SEND_SAMPLE_RATE,
                 )
             }
@@ -135,7 +135,7 @@ fun sampleAt(index: Int): Double = pendingSamples?.getOrNull(index) ?: 0.0
 @JsExport
 fun setPlaybackProgress(sampleIndex: Int) {
     val mags = pendingSymbolMags ?: return
-    val idx = (sampleIndex / pendingSymbolLen).coerceIn(0, mags.size - 1)
+    val idx = (sampleIndex / pendingSlotLen).coerceIn(0, mags.size - 1)
     if (idx != lastShownSymbol) {
         lastShownSymbol = idx
         for (k in 0 until Carriers.COUNT) txMagnitudes[k] = mags[idx][k]

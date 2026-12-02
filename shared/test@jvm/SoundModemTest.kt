@@ -83,9 +83,9 @@ class SoundModemTest {
     @Test
     fun checksumCatchesCorruption() {
         val symbols = Frames.encode("corrupt me").toMutableList()
-        // symbols: [lead, lead, start, length, payload..., checksum, tail]
-        // flip one data bit inside the first payload symbol (bit k-1 = 3 is b7)
-        symbols[4] = symbols[4] xor (1 shl 3)
+        // slots: [lead, lead, start, len hi, len lo, payload nibbles..., checksum, tail]
+        // bump one payload nibble into a different tone
+        symbols[5] = (symbols[5] + 1) % 16
         val frames = decode(Signal.synthesizeFrame(symbols, sr))
         assertEquals(1, frames.size)
         assertFalse(frames[0].checksumOk)
@@ -146,7 +146,7 @@ class SoundModemTest {
         // A free-running receiver stays misaligned for the rest of the frame;
         // the ticking clock re-aims the very next symbol window.
         val clean = transmit("tick tock tick")
-        val n = Signal.symbolLength(sr)
+        val n = Signal.slotLength(sr)
         val spliceAt = 11 * n                 // a boundary between payload symbols
         val gap = DoubleArray(sr * 3 / 100)   // 30 ms of silence
         val frames = decode(clean.copyOfRange(0, spliceAt) + gap + clean.copyOfRange(spliceAt, clean.size))
@@ -172,12 +172,5 @@ class SoundModemTest {
         val text = frames[0].text
         assertTrue(text == "tick tock tick" || text == null,
             "expected a clean decode or a checksum failure, got a silent corruption")
-    }
-
-    @Test
-    fun byteMaskRoundTrip() {
-        for (b in 0..255) {
-            assertEquals(b, Frames.maskToByte(Frames.byteToMask(b)))
-        }
     }
 }

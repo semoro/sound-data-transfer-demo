@@ -8,38 +8,34 @@ import kotlin.math.roundToInt
  *
  * There is no shared clock wire between speaker and microphone — but the
  * transmitter ships one *inside the signal*: two clock carriers alternate
- * every half-symbol (Manchester-style), so every symbol boundary carries a
+ * every half-slot (Manchester-style), so every slot boundary carries a
  * guaranteed transition. The receiver watches that transition and re-derives
- * the boundary of *each* symbol from it:
+ * the boundary of *each* slot from it:
  *
  *  - the ticking clock channel says "a frame is on the air" and, every
- *    120 ms, "a symbol starts *here*" — the A/B sign flip locates the
- *    boundary to within one sixteenth of a symbol,
- *  - the start carrier says "this particular symbol is symbol zero",
+ *    120 ms, "a slot starts *here*" — the A/B sign flip locates the
+ *    boundary to within one sixteenth of a slot,
+ *  - the start carrier says "this particular slot is slot zero",
  *  - integer-cycle carriers keep neighbors orthogonal even though the two
  *    clocks never agree exactly.
  *
- * Because alignment is re-established per symbol, it cannot drift, and it
- * recovers from glitches: if a chunk of audio vanishes mid-frame, the very
- * next tick puts the windows back on the symbol grid (`clockTicksResync`).
+ * Data decisions are **argmax over the 16-tone FSK alphabet**: the loudest
+ * tone in the slot window is the nibble. No absolute threshold anywhere —
+ * noise and tilt move all sixteen bars together, and the comparison between
+ * them survives. A slot buried in noise yields a wrong nibble; the additive
+ * checksum turns that into a reported failure, never a silent corruption.
  *
- * Every hop (1/16 of a symbol) the decoder measures all carriers over one
- * full symbol window, and the two clock carriers over a half-symbol window
- * for the tick's sign.
+ * Every hop (1/16 of a slot) the decoder measures all carriers over one
+ * full slot window, and the two clock carriers over a half-slot window for
+ * the tick's sign.
  */
 class SoundDecoder(
     val sampleRate: Int,
-    /** Optional debug stream: clock transitions, ticks, per-symbol decode margins, abort reasons. */
+    /** Optional debug stream: clock transitions, ticks, per-slot margins, abort reasons. */
     val onDebug: ((String) -> Unit)? = null,
-    /** Optional: every symbol boundary observed on the ticking clock, as a stream position. */
+    /** Optional: every slot boundary observed on the ticking clock, as a stream position. */
     val onTick: ((Long) -> Unit)? = null,
 ) {
-    private fun dbg(line: String) {
-        onDebug?.invoke(line)
-    }
-
-
-
 
     class FrameResult(val bytes: ByteArray, val checksumOk: Boolean) {
         val text: String? = if (checksumOk) Utf8.decode(bytes) else null
@@ -49,7 +45,7 @@ class SoundDecoder(
 
     // ---- observable state, updated from the audio thread -------------------
 
-    /** Latest per-carrier magnitudes, index k-1 (0,1 = clock A,B; 2 = start; 3..10 = data b7..b0). */
+    /** Latest per-carrier magnitudes, index k-1 (0,1 = clock A,B; 2 = start; 3..18 = FSK tones 0..15). */
     @Volatile
     var latestMagnitudes: DoubleArray = DoubleArray(Carriers.COUNT)
         private set
@@ -66,9 +62,13 @@ class SoundDecoder(
     var framesBad: Int = 0
         private set
 
+    private fun dbg(line: String) {
+        onDebug?.invoke(line)
+    }
+
     // ---- internals ---------------------------------------------------------
 
-    private val winLen = Signal.symbolLength(sampleRate)
+    private val winLen = Signal.slotLength(sampleRate)
     private val halfLen = winLen / 2
     private val hop = (winLen / 16).coerceAtLeast(1)
 
@@ -82,23 +82,25 @@ class SoundDecoder(
     private var phase: State = State.SEARCHING     // internal: SEARCHING or RECEIVING
     private var clockWasTicking = false
 
-    // tick tracking: the sign of (magA - magB) over the last half-symbol
-    // window; a false -> true flip means a symbol boundary just crossed the
+    // tick tracking: the sign of (magA - magB) over the last half-slot
+    // window; a false -> true flip means a slot boundary just crossed the
     // half-window's center
     private var lastSignPositive = true
     private var latestTickBoundary = -1L
 
-    // SEARCHING: the tick whose symbol might be the start symbol
+    // SEARCHING: the tick whose slot might be the start slot
     private var pendingTickBoundary = -1L
     private var pendingCheckEnd = -1L
 
-    // RECEIVING: boundary of the symbol whose window is being decoded
+    // RECEIVING: boundary of the slot whose window is being decoded
     private var decodeBoundary = -1L
     private var byteIndex = 0          // 0 = length byte, then payload, then checksum
+    private var slotCount = 0          // decoded slots in this frame (2 per byte)
+    private var nibbleHigh = -1        // high nibble of the byte being assembled
     private var length = 0
     private val payload = ArrayList<Int>(Frames.MAX_PAYLOAD)
 
-    private val mags = DoubleArray(Carriers.COUNT + 1)    // indexed by k, 1..11
+    private val mags = DoubleArray(Carriers.COUNT + 1)    // indexed by k, 1..19
     private val floor = DoubleArray(Carriers.COUNT + 1) { 1e-6 } // noise floor per carrier
     private val window = DoubleArray(winLen)
     private val halfWindow = DoubleArray(halfLen)
@@ -113,16 +115,16 @@ class SoundDecoder(
                 analyzeHop(nextHopAt)
                 nextHopAt += hop
             }
-            // decode a symbol a quarter-symbol *after* its window completes:
-            // that is when the next symbol's tick has been measured, and the
+            // decode a slot a quarter-slot *after* its window completes:
+            // that is when the next slot's tick has been measured, and the
             // tick is what re-aims the next window
             if (phase == State.RECEIVING &&
                 total >= decodeBoundary + winLen + winLen / 4 + 2 * hop
             ) {
-                decodeSymbol(onFrame)
+                decodeSlot(onFrame)
             }
             if (phase == State.SEARCHING && pendingCheckEnd >= 0 && total >= pendingCheckEnd) {
-                checkStartSymbol()
+                checkStartSlot()
             }
         }
     }
@@ -188,13 +190,13 @@ class SoundDecoder(
         clockWasTicking = clockTicking
     }
 
-    /** A symbol boundary was just observed at `boundary`. */
+    /** A slot boundary was just observed at `boundary`. */
     private fun onTick(boundary: Long) {
         onTick?.invoke(boundary)
         when (phase) {
             State.SEARCHING -> {
-                // check whether the symbol starting here is the start symbol
-                dbg("tick at $boundary — hunting the start symbol")
+                // check whether the slot starting here is the start slot
+                dbg("tick at $boundary — hunting the start slot")
                 pendingTickBoundary = boundary
                 pendingCheckEnd = boundary + winLen
             }
@@ -207,7 +209,7 @@ class SoundDecoder(
         }
     }
 
-    private fun checkStartSymbol() {
+    private fun checkStartSlot() {
         val tick = pendingTickBoundary
         pendingTickBoundary = -1
         pendingCheckEnd = -1
@@ -217,18 +219,20 @@ class SoundDecoder(
         if (clockRef < MIN_CLOCK_TOTAL) return
         val startMag = mags[Carriers.START_K]
         if (startMag > maxOf(floor[Carriers.START_K] * CLOCK_FLOOR_FACTOR, clockRef * START_RATIO)) {
-            dbg("start symbol found at $tick — frame locked, length symbol follows")
+            dbg("start slot found at $tick — frame locked, length byte follows")
             phase = State.RECEIVING
             state = State.RECEIVING
             byteIndex = 0
+            slotCount = 0
+            nibbleHigh = -1
             length = 0
             payload.clear()
             latestTickBoundary = -1
-            decodeBoundary = tick + winLen // the length byte starts right after the start symbol
+            decodeBoundary = tick + winLen // the length byte starts right after the start slot
         }
     }
 
-    private fun decodeSymbol(onFrame: (FrameResult) -> Unit) {
+    private fun decodeSlot(onFrame: (FrameResult) -> Unit) {
         measureAll(decodeBoundary + winLen)
         val clockRef = mags[Carriers.CLOCK_A_K] + mags[Carriers.CLOCK_B_K]
         if (clockRef < MIN_CLOCK_TOTAL) {
@@ -236,36 +240,50 @@ class SoundDecoder(
             return
         }
 
-        var mask = 0
-        var onMargin = Double.MAX_VALUE  // weakest "1" bit: how far above its threshold
-        var offPeak = 0.0                 // strongest "0" bit: how close to firing
+        // the FSK decision: the loudest alphabet tone in the window is the
+        // nibble. No threshold — the tones compete with each other, so noise
+        // and tilt that move all bars together change nothing.
+        var bestK = Carriers.DATA_KS.first
+        var bestMag = -1.0
+        var runnerUp = -1.0
         for (k in Carriers.DATA_KS) {
-            val threshold = maxOf(
-                floor[k] * DATA_FLOOR_FACTOR,
-                clockRef * DATA_CLOCK_RATIO,
-            )
-            if (mags[k] > threshold) {
-                mask = mask or (1 shl (k - 1))
-                onMargin = minOf(onMargin, mags[k] / threshold)
-            } else {
-                offPeak = maxOf(offPeak, mags[k] / threshold)
+            val m = mags[k]
+            if (m > bestMag) {
+                runnerUp = bestMag
+                bestMag = m
+                bestK = k
+            } else if (m > runnerUp) {
+                runnerUp = m
             }
         }
+        val nibble = bestK - Carriers.DATA_KS.first
+        val margin = if (runnerUp > 0) bestMag / runnerUp else 99.0
 
-        // advance to the next symbol: the freshest tick if it is where the
-        // next symbol should be, else one extrapolated symbol (a missed tick
-        // costs at most one symbol; the next tick re-aligns us)
+        // advance to the next slot: the freshest tick if it is where the
+        // next slot should be, else one extrapolated slot (a missed tick
+        // costs at most one slot; the next tick re-aligns us)
         decodeBoundary = when {
             latestTickBoundary - decodeBoundary in (3 * winLen / 4)..(5 * winLen / 4) ->
                 latestTickBoundary
             else -> decodeBoundary + winLen
         }
 
-        val byte = Frames.maskToByte(mask)
+        slotCount++
+        if (nibbleHigh < 0) {
+            nibbleHigh = nibble
+            dbg(
+                "slot $slotCount (byte $byteIndex hi) nibble=$nibble " +
+                    "clockRef=${clockRef.roundToInt()} runnerUp=${((margin * 100).roundToInt()) / 100.0}x"
+            )
+            return
+        }
+        val byte = (nibbleHigh shl 4) or nibble
+        nibbleHigh = -1
         dbg(
-            "sym $byteIndex byte=$byte clockRef=${clockRef.roundToInt()} " +
-                "onMargin=${((onMargin * 100).roundToInt()) / 100.0} offPeak=${((offPeak * 100).roundToInt()) / 100.0}"
+            "slot $slotCount (byte $byteIndex lo) nibble=$nibble byte=$byte " +
+                "clockRef=${clockRef.roundToInt()} runnerUp=${((margin * 100).roundToInt()) / 100.0}x"
         )
+
         when (byteIndex) {
             0 -> {
                 length = byte
@@ -316,12 +334,6 @@ class SoundDecoder(
         const val MIN_CLOCK_TOTAL = 1.0
 
         /** The start carrier counts at this fraction of the summed clock. */
-        const val START_RATIO = 0.35
-
-        /** A data carrier counts as "on" at this fraction of the summed clock. */
-        const val DATA_CLOCK_RATIO = 0.22
-
-        /** ...and this multiple of its own noise floor. */
-        const val DATA_FLOOR_FACTOR = 2.5
+        const val START_RATIO = 0.8
     }
 }

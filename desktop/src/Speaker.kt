@@ -1,6 +1,6 @@
+import modem.Carriers
 import modem.Frames
 import modem.Goertzel
-import modem.Carriers
 import modem.Signal
 import java.io.ByteArrayOutputStream
 import javax.sound.sampled.AudioFormat
@@ -40,9 +40,9 @@ object Speaker {
         out.start()
         line = out
         try {
-            for (symbol in Frames.encode(message)) {
+            for (slot in Frames.encode(message)) {
                 if (stopRequested) break
-                val samples = Signal.synthesizeSymbol(symbol, SAMPLE_RATE)
+                val samples = Signal.synthesizeSlot(slot, SAMPLE_RATE)
 
                 // 16-bit big-endian PCM
                 val bytes = ByteArrayOutputStream(samples.size * 2)
@@ -53,7 +53,7 @@ object Speaker {
                 }
                 out.write(bytes.toByteArray(), 0, samples.size * 2)
 
-                // what the receiver's ten Goertzel filters see for this symbol
+                // what the receiver's Goertzel filters see for this slot
                 val magnitudes = DoubleArray(Carriers.COUNT)
                 for (k in 1..Carriers.COUNT) {
                     magnitudes[k - 1] = Goertzel.magnitude(samples, Carriers.freq(k), SAMPLE_RATE)

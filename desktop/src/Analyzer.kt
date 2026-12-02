@@ -37,7 +37,7 @@ object Analyzer {
                     "not a single sample. The recording pipeline captured nothing.",
             )
         }
-        val winLen = Signal.symbolLength(sampleRate)
+        val winLen = Signal.slotLength(sampleRate)
         val hop = (winLen / 16).coerceAtLeast(1)
 
         var peak = 0.0
@@ -87,7 +87,7 @@ object Analyzer {
         ticks: List<Long>,
         frames: List<SoundDecoder.FrameResult>,
     ): String {
-        val winLen = Signal.symbolLength(sampleRate)
+        val winLen = Signal.slotLength(sampleRate)
         val lines = ArrayList<String>()
         lines += "recording: ${"%.2f".fmt(samples.size.toDouble() / sampleRate)} s @ ${sampleRate} Hz, " +
             "peak ${"%.2f".fmt(peak)}, rms ${"%.3f".fmt(rms)}"
@@ -114,18 +114,13 @@ object Analyzer {
             lines += "DIAGNOSIS: NO CLOCK HEARD — neither 1500/1867 Hz pair stands out; " +
                 "check that the transmitter actually played, mic input, and volume"
         }
-        lines += "carrier levels (on, as multiples of the summed clock):"
+        lines += "carrier levels (on, as multiples of the summed clock) — FSK tones sound"
+        lines += "one at a time, so 'on' means 'its best slot':"
         for (k in 1..Carriers.COUNT) {
             val ratio = onLevels[k - 1] / clockLevel
             val ghost = offLevels[k - 1] / clockLevel
             val name = "${Carriers.freqLabel(k)} ${Carriers.label(k)}"
-            val flags = buildString {
-                if (k in Carriers.DATA_KS && ratio in 0.0..0.35) append("  <- WEAK: response tilt, " +
-                    "below the 0.22 decision ratio; raise volume or move the mic")
-                if (k in Carriers.DATA_KS && ghost > 0.25) append("  <- GHOSTS: 'off' level $ghost x clock — " +
-                    "distortion or interference on this carrier")
-            }
-            lines += "  ${name.padEnd(12)} ${"%.2f".fmt(ratio)}  (off: ${"%.2f".fmt(ghost)})$flags"
+            lines += "  ${name.padEnd(12)} ${"%.2f".fmt(ratio)}  (off: ${"%.2f".fmt(ghost)})"
         }
 
         lines += "decoded frames: ${frames.size}" +

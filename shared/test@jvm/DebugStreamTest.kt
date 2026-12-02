@@ -20,7 +20,7 @@ class DebugStreamTest {
         assertTrue(ticks.size >= 4, "expected at least the lead-in and start ticks, got ${ticks.size}")
         assertTrue(events.any { it.contains("clock: ticking") })
         assertTrue(events.any { it.contains("tick at") })
-        assertTrue(events.any { it.contains("start symbol found") })
-        assertTrue(events.any { it.contains("sym 0") && it.contains("onMargin=") })
+        assertTrue(events.any { it.contains("start slot found") })
+        assertTrue(events.any { it.contains("slot 1") && it.contains("nibble=") })
     }
 }

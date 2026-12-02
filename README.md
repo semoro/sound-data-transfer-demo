@@ -21,64 +21,56 @@ JVM, Android, and WebAssembly.
 | `desktop` | transmitter: packs a message into carriers, plays it, shows the packing live as a histogram. *Listen on mic* makes it a receiver, and the *Analyze* tab decodes any WAV recording with the real decoder, plots the carrier timeline, and names the usual failures (clipping, response tilt, ghosts, tick jitter) |
 | `android-app` | receiver on the phone: live histogram, receiver state machine, decoded frames |
 | `web-app` | the demo as a **TypeScript + HTML** page (mobile-adaptive layout) over the Kotlin/Wasm protocol module — Send and Receive tabs, ~165 KB total, no UI framework, no skiko — [live on GitHub Pages](https://semoro.github.io/sound-data-transfer-demo/) |
-| `shared` | the whole protocol: off-harmonic carrier layout, framing, checksum, synthesis, Goertzel filtering, the tick-synced decoder |
+| `shared` | the whole protocol: the FSK alphabet, framing, checksum, synthesis, Goertzel filtering, the tick-synced decoder |
 | `ui` | the Compose histogram + receiver panel shared by the desktop and Android apps |
 
-## The packing: one carrier, one role
+## The modulation: 16-tone FSK — the tone *is* the nibble
 
-Every carrier is a distinct frequency, and each has a fixed role, so **the
-spectrum is the protocol**:
+Sixteen tones form a serial alphabet; each 120 ms slot sounds exactly one of
+them, and the sounding tone's index **is the 4-bit value** — on the
+histogram, the bar that lights up literally shows the nibble being
+transmitted. Data rate: one nibble per slot, ~4 bytes/s.
 
-| k | frequency | role | on when |
-|---|-----------|------|---------|
-| 1 | 1417 Hz | clock A | first half of every symbol |
-| 2 | 1500 Hz | clock B | second half of every symbol |
-| 3 | 1675 Hz | start | one symbol: "frame begins here" (like a UART start bit) |
-| 4–11 | 1783–2792 Hz | data b0…b7 | one byte per symbol, on = 1, off = 0; bit 0 rides the strongest carrier, bit 7 (always 0 in ASCII) the weakest |
+| k | frequency | role |
+|---|-----------|------|
+| 1 | 1433 Hz | clock A — first half of every slot |
+| 2 | 1683 Hz | clock B — second half of every slot |
+| 3 | 1867 Hz | start — one whole slot: "a frame begins here" |
+| 4–19 | 1917–2775 Hz | FSK alphabet, tone index = nibble 0…15 |
 
-The band is deliberately low: real recordings of laptop speakers show
-high carriers arriving several times weaker than low ones (speaker + mic
-response tilt), which starves the decision margins. In 1.4–2.8 kHz the
-channel is flat enough for the relative thresholds to breathe.
+Why FSK, after the earlier parallel (8 carriers, one byte per slot) design?
+Measurements from real recordings: parallel on-off keying decides each bit
+by *energy vs a threshold*, and speaker/mic response tilt put some carriers'
+on-level right at the threshold — coin-flip decoding, checksum failures.
+FSK decides by **argmax — the tones compete with each other**: noise and
+tilt move all sixteen bars together and the comparison survives them.
+Serial transmission also means only 2–3 tones sound at once, so each rides
+at 0.35 amplitude (~13 dB more energy per decision than the parallel scheme
+could afford), and intermodulation only needs checking for clock×data pairs,
+not the full Sidon machinery of the parallel version.
 
-Two rules place the carriers, and both come from the same number: the symbol
-T = 120 ms.
+Two rules from the earlier designs survive unchanged, and both come from
+the same number — the slot T = 120 ms:
 
-1. **Every carrier sits on an integer bin of the symbol rate** (f = m/T for
-   an integer m). Each carrier then completes exactly m cycles inside every
-   symbol, which makes all carriers mutually orthogonal over *any* window
-   of exactly one symbol — no shared clock needed — and lets symbols
-   concatenate phase-continuously with zero bookkeeping.
-2. **The carriers are deliberately not harmonics of each other.** Real audio
-   paths are not linear — laptop speaker DSP, mic preamps — and a nonlinear
-   channel multiplies tones together. On a harmonic ladder (500, 1000,
-   1500 …) every pairwise sum and difference is another rung: the carriers
-   feed each other's ghosts, and the ghosts land *exactly on* data bits.
-   The demo learned this the fun way — its first version was a harmonic
-   ladder and real speakers kept feeding it echoes. The bins here form a
-   **Sidon set** (all pairwise sums distinct, no three in arithmetic
-   progression): no low-order intermod product of the audio path — m_i+m_j,
-   m_i−m_j, 2m_i, 2m_i−m_j, m_i+m_j−m_k, 3m_i — can land on a carrier.
-   Products that land *between* carriers don't matter: the receiver only
-   measures the eleven bins the protocol lives on, and a tone one bin away
-   reads as zero. The `speakerNonlinearityDoesNotCorrupt` test pins this by
-   distorting the whole frame with 2nd- and 3rd-order nonlinearity before
-   decoding.
+1. **Every carrier sits on an integer bin of the slot rate** (f = m/T), so
+   each completes whole cycles per slot: mutual orthogonality over any
+   one-slot window without a shared clock, and slots concatenate
+   phase-continuously with zero bookkeeping.
+2. **No intermodulation product of the tones that can sound together lands
+   on another carrier.** Only clock×data pairs ever coexist, so only those
+   products (a±b, 2a, 3a, 2a−b, 3a−b …) are verified off-bin — anything
+   between carriers is invisible to the receiver, which measures only the
+   nineteen bins the protocol lives on.
 
-The **clock channel ticks**: carrier A sounds during the first half of
-every symbol, carrier B during the second — a Manchester-style pilot with a
-guaranteed transition at every symbol boundary. Both clock bins are even, so
-each clock tone completes whole cycles within its half and switches at a
-phase-zero crossing: no click, and a sharp symbol marker. The frame is
-clock lead-in ×2, start, length, payload bytes, additive checksum, clock
-tail — roughly 8 bytes/s over the air:
+The frame is clock lead-in ×2, start, length (2 nibble slots), payload,
+additive checksum, clock tail:
 
 ```text
 clk A  ┌──────┐      ┌──────┐      ┌──────┐      ┌──────┐
 clk B       └──────┘      └──────┘      └──────┘      └────
 start  ──────┐  ┌────────────────────────────────────────────
-data   ──────┘  └─ len │ b0 │ b1 │ … │ bN ─ checksum ─────────
-       each clock switch is a symbol boundary
+FSK    ──────┘  └─ len │ payload nibbles… │ checksum ─────────
+       every clock switch is a slot boundary
 ```
 
 ## The separate clock — with a tick inside it

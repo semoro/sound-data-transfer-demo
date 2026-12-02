@@ -1,59 +1,32 @@
 package modem
 
 /**
- * A frame, as a sequence of *symbols*. A symbol is a bitmask over carriers:
- * bit `k-1` set means "carrier k is on during this symbol".
+ * A frame, as a sequence of *slots*. A slot is one element of the FSK
+ * alphabet:
  *
  * ```
- * clock-only ×2   lead-in: the receiver hears the ticking clock before anything else
- * clock+start    start marker
- * clock+len      payload length, one byte
- * clock+byte ×N  the payload itself, one byte per symbol
- * clock+sum      additive checksum of length + payload (mod 256)
- * clock-only ×1  tail
+ * [EMPTY, EMPTY,      clock-only lead-in: the receiver hears the ticking clock first
+ *  START,             clock + the start carrier, one whole slot
+ *  len hi, len lo,    the payload length, one nibble per slot
+ *  b0 hi, b0 lo, ...  the payload, one nibble per slot
+ *  sum hi, sum lo,    additive checksum of length + payload (mod 256)
+ *  EMPTY]             clock-only tail
  * ```
  *
- * The clock channel ticks for the whole frame — carrier A in the first
- * half of every symbol, carrier B in the second — and the moment it
- * disappears, the frame is over. Everything else — start, data, checksum —
- * rides on its own distinct carrier.
+ * Data slot values are 0..15 — **the tone index is the nibble value**.
+ * The clock channel ticks through the whole frame; the moment it goes
+ * silent, the frame is over.
  */
 object Frames {
-    /** Both clock bits: a symbol mask carrying the clock ticks through both halves. */
-    const val CLOCK = (1 shl (Carriers.CLOCK_A_K - 1)) or (1 shl (Carriers.CLOCK_B_K - 1))
-    const val START = 1 shl (Carriers.START_K - 1)
+    /** Clock only — the lead-in and tail slots. */
+    const val EMPTY_SLOT = -1
 
-    const val LEAD_IN_SYMBOLS = 2
-    const val TAIL_SYMBOLS = 1
+    /** Clock + the start carrier, for exactly one slot. */
+    const val START_SLOT = 16
+
+    const val LEAD_IN_SLOTS = 2
+    const val TAIL_SLOTS = 1
     const val MAX_PAYLOAD = 255
-
-    /**
-     * Carrier mask carrying the 8 data bits of `byte` (no clock).
-     *
-     * Bit 0 lands on the *lowest* data carrier, bit 7 on the highest:
-     * real channels arrive weaker toward the top of the band, and in text
-     * bit 0 is by far the most frequently set — so the strongest carrier
-     * carries the busiest bit, and the nearly-unused bit 7 (always 0 in
-     * ASCII) rides the weakest carrier.
-     */
-    fun byteToMask(byte: Int): Int {
-        var mask = 0
-        for (i in 0..7) {
-            val bit = byte ushr (7 - i) and 1
-            if (bit == 1) mask = mask or (1 shl (Carriers.DATA_KS.last - i - 1))
-        }
-        return mask
-    }
-
-    /** Inverse of [byteToMask]. */
-    fun maskToByte(mask: Int): Int {
-        var byte = 0
-        for (i in 0..7) {
-            val bit = mask ushr (Carriers.DATA_KS.last - i - 1) and 1
-            byte = byte or (bit shl (7 - i))
-        }
-        return byte
-    }
 
     fun checksum(length: Int, payload: ByteArray): Int {
         var sum = length
@@ -61,17 +34,21 @@ object Frames {
         return sum and 0xFF
     }
 
-    /** Whole frame as symbols: ticking clock lead-in, start, length, payload, checksum, tail. */
+    fun nibbles(byte: Int): IntArray = intArrayOf(byte ushr 4 and 0xF, byte and 0xF)
+
+    /** Whole frame as FSK slots. */
     fun encode(message: ByteArray): List<Int> {
         val payload = if (message.size > MAX_PAYLOAD) message.copyOf(MAX_PAYLOAD) else message
-        val symbols = ArrayList<Int>(LEAD_IN_SYMBOLS + 3 + payload.size + TAIL_SYMBOLS)
-        repeat(LEAD_IN_SYMBOLS) { symbols.add(CLOCK) }
-        symbols.add(CLOCK or START)
-        symbols.add(CLOCK or byteToMask(payload.size))
-        for (b in payload) symbols.add(CLOCK or byteToMask(b.toInt() and 0xFF))
-        symbols.add(CLOCK or byteToMask(checksum(payload.size, payload)))
-        repeat(TAIL_SYMBOLS) { symbols.add(CLOCK) }
-        return symbols
+        val slots = ArrayList<Int>(LEAD_IN_SLOTS + 3 + payload.size * 2 + TAIL_SLOTS)
+        repeat(LEAD_IN_SLOTS) { slots.add(EMPTY_SLOT) }
+        slots.add(START_SLOT)
+        for (n in nibbles(payload.size)) slots.add(n)
+        for (b in payload) {
+            for (n in nibbles(b.toInt() and 0xFF)) slots.add(n)
+        }
+        for (n in nibbles(checksum(payload.size, payload))) slots.add(n)
+        repeat(TAIL_SLOTS) { slots.add(EMPTY_SLOT) }
+        return slots
     }
 
     fun encode(text: String): List<Int> = encode(Utf8.encode(text))
